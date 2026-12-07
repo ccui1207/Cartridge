@@ -69,6 +69,8 @@ class MainActivity : ComponentActivity() {
                 onToggleSearch = viewModel::toggleWebSearch,
                 onSaveSearch = viewModel::saveSearch,
                 onSelectThreads = viewModel::setThreads,
+                onSelectBackend = viewModel::setBackend,
+                onProbeVulkan = viewModel::probeVulkanDevice,
                 onDownloadCatalog = viewModel::downloadCatalog,
                 onCancelCatalog = viewModel::cancelCatalog,
                 onMountCatalog = viewModel::mountCatalog,

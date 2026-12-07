@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.data.CatalogRepository
+import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.ui.ChatUiState
 import dev.cartridge.ui.theme.cartridgeColors
 
@@ -59,6 +60,7 @@ internal fun SettingsSheet(
     onStartRename: (String) -> Unit,
     onSaveSearch: (String, String, String) -> Unit,
     onSelectThreads: (Int) -> Unit,
+    onSelectBackend: (InferenceBackend) -> Unit,
     onDownloadCatalog: (String) -> Unit,
     onCancelCatalog: (String) -> Unit,
     onMountCatalog: (String) -> Unit,
@@ -127,7 +129,7 @@ internal fun SettingsSheet(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 if (hub == null) {
-                    item { BaseModelSettings(state, onPickModel, onSelectThreads) { hub = "models" } }
+                    item { BaseModelSettings(state, onPickModel, onSelectThreads, onSelectBackend) { hub = "models" } }
                     item { VisionSettings(state, onPickMmproj, onUnloadMmproj) }
                     item { CartridgeSettings(state, onImportCartridge, onStartRename) { hub = "cartridges" } }
                     item { SearchSettings(state, onSaveSearch) }

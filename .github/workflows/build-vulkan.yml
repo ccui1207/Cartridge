@@ -1,0 +1,99 @@
+name: Vulkan debug APK
+
+on:
+  push:
+    branches:
+      - feat/vulkan-backend
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vulkan-debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      # detectCartridgeVulkan() treats this prefix as the SDK:
+      #   /usr/include/vulkan/vulkan.hpp   (libvulkan-dev)
+      #   /usr/bin/glslc                   (glslc)
+      #   /usr/share/cmake/SPIRV-Headers   (spirv-headers)
+      VULKAN_SDK: /usr
+      NDK_VERSION: 27.0.12077973
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Vulkan headers and glslc
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          # spirv-headers is required as well: llama.cpp calls
+          # find_package(SPIRV-Headers CONFIG REQUIRED), and Gradle only
+          # enables Vulkan when SPIRV-HeadersConfig.cmake sits under VULKAN_SDK.
+          sudo apt-get install -y libvulkan-dev glslc spirv-headers
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK and record sdk.dir
+        run: |
+          set -euo pipefail
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "cmake;3.22.1" \
+            "ndk;${NDK_VERSION}"
+          # cartridgeNdkDir() reads sdk.dir from local.properties, not ANDROID_HOME.
+          printf 'sdk.dir=%s\n' "${ANDROID_SDK_ROOT}" > local.properties
+          test -f /usr/include/vulkan/vulkan.hpp
+          test -x /usr/bin/glslc
+          test -f /usr/share/cmake/SPIRV-Headers/SPIRV-HeadersConfig.cmake
+          test -d "${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
+          command -v g++ >/dev/null
+          echo "Vulkan headers: /usr/include/vulkan/vulkan.hpp"
+          echo "glslc: $(command -v glslc)"
+          echo "SPIRV-Headers: /usr/share/cmake/SPIRV-Headers"
+          echo "VULKAN_SDK=${VULKAN_SDK}"
+          echo "NDK=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
+
+      - name: Test and assemble the Vulkan debug APK
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug -PenableVulkan=true --console=plain
+
+      - name: Check that CMake enabled GGML_VULKAN
+        run: |
+          set -euo pipefail
+          stdout="$(find app/build/intermediates/cxx -name configure_stdout.txt | head -n 1)"
+          cache="$(find app/.cxx -name CMakeCache.txt | head -n 1)"
+          test -n "${stdout}"
+          test -n "${cache}"
+          echo "configure log: ${stdout}"
+          echo "cmake cache: ${cache}"
+          grep -n "Cartridge Vulkan backend: ON" "${stdout}"
+          grep -n "Including Vulkan backend" "${stdout}"
+          grep -n "Vulkan found" "${stdout}"
+          grep -n "^GGML_VULKAN:BOOL=ON" "${cache}"
+          grep -n "^CARTRIDGE_ENABLE_VULKAN:BOOL=ON" "${cache}"
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'libggml-vulkan.so'
+
+      - name: Upload Vulkan debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cartridge-vulkan-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -32,6 +33,152 @@ val cartridgeReleaseSigningReady = cartridgeKeystoreFile != null &&
     cartridgeKeyAlias != null &&
     cartridgeKeyPassword != null
 
+fun cartridgeFile(raw: String?): File? {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return null
+    val candidate = file(text)
+    return if (candidate.isAbsolute) candidate else rootProject.file(text)
+}
+
+fun cartridgeNdkDir(): File? {
+    cartridgeFile(cartridgeLocalProperties.getProperty("ndk.dir"))?.takeIf { it.isDirectory }?.let { return it }
+    val sdk = cartridgeFile(cartridgeLocalProperties.getProperty("sdk.dir")) ?: return null
+    return sdk.resolve("ndk").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+}
+
+fun cartridgeOnPath(name: String): File? {
+    val path = System.getenv("PATH") ?: return null
+    return path.split(File.pathSeparator).asSequence()
+        .map { File(it, name) }
+        .firstOrNull { it.isFile }
+}
+
+fun cartridgeFindNamed(dir: File, name: String, depth: Int): File? {
+    if (!dir.isDirectory || depth < 0) return null
+    val direct = dir.resolve(name)
+    if (direct.isFile) return direct
+    dir.listFiles()?.forEach { child ->
+        if (child.isDirectory) {
+            cartridgeFindNamed(child, name, depth - 1)?.let { return it }
+        }
+    }
+    return null
+}
+
+fun cartridgeSpirvDir(sdk: File): File? {
+    val named = listOf(
+        "share/cmake/SPIRV-Headers",
+        "lib/cmake/SPIRV-Headers",
+        "Lib/cmake/SPIRV-Headers",
+    ).map { sdk.resolve(it) }.firstOrNull { it.resolve("SPIRV-HeadersConfig.cmake").isFile }
+    if (named != null) return named
+    for (root in listOf(sdk.resolve("share"), sdk.resolve("lib"), sdk.resolve("Lib"))) {
+        cartridgeFindNamed(root, "SPIRV-HeadersConfig.cmake", 4)?.let { return it.parentFile }
+    }
+    return null
+}
+
+fun cartridgeVulkanLoader(ndk: File): File? {
+    val hosts = ndk.resolve("toolchains/llvm/prebuilt").listFiles()?.filter { it.isDirectory }.orEmpty()
+    for (host in hosts) {
+        val abi = host.resolve("sysroot/usr/lib/aarch64-linux-android")
+        val direct = abi.resolve("libvulkan.so")
+        if (direct.isFile) return direct
+        val versioned = abi.listFiles()?.filter { it.isDirectory }
+            ?.mapNotNull { dir -> dir.name.toIntOrNull()?.let { it to dir.resolve("libvulkan.so") } }
+            ?.filter { it.first >= 26 && it.second.isFile }
+            ?.maxByOrNull { it.first }
+            ?.second
+        if (versioned != null) return versioned
+    }
+    return null
+}
+
+fun cartridgeGlslc(sdk: File?, ndk: File?): File? {
+    listOfNotNull(
+        sdk?.resolve("Bin/glslc.exe"),
+        sdk?.resolve("bin/glslc"),
+        sdk?.resolve("Bin/glslc"),
+    ).firstOrNull { it.isFile }?.let { return it }
+    val tools = ndk?.resolve("shader-tools") ?: return null
+    return tools.walkTopDown().maxDepth(3).firstOrNull { it.isFile && it.name.startsWith("glslc") }
+}
+
+fun cartridgeHostCompilers(ndk: File?): Pair<File, File>? {
+    val gcc = cartridgeOnPath("gcc.exe") ?: cartridgeOnPath("gcc")
+    val gxx = cartridgeOnPath("g++.exe") ?: cartridgeOnPath("g++")
+    if (gcc != null && gxx != null) return gcc to gxx
+    cartridgeOnPath("cl.exe")?.let { return it to it }
+    val bin = ndk?.resolve("toolchains/llvm/prebuilt")?.listFiles()
+        ?.firstOrNull { it.isDirectory }
+        ?.resolve("bin")
+        ?: return null
+    val clang = listOf("clang.exe", "clang").map { bin.resolve(it) }.firstOrNull { it.isFile }
+    val clangxx = listOf("clang++.exe", "clang++").map { bin.resolve(it) }.firstOrNull { it.isFile }
+    if (clang != null && clangxx != null) return clang to clangxx
+    return null
+}
+
+data class CartridgeVulkanLayout(
+    val sdk: File?,
+    val headers: File,
+    val glslc: File,
+    val loader: File,
+    val spirvDir: File,
+    val hostC: File,
+    val hostCxx: File,
+)
+
+fun detectCartridgeVulkan(): Pair<CartridgeVulkanLayout?, String> {
+    val ndk = cartridgeNdkDir()
+    val sdk = System.getenv("VULKAN_SDK")?.trim()?.takeIf { it.isNotEmpty() }?.let { File(it) }
+        ?: cartridgeFile(cartridgeLocalProperties.getProperty("vulkan.sdk.dir"))
+    val headers = cartridgeFile(cartridgeLocalProperties.getProperty("vulkan.headers.dir"))
+        ?: sdk?.resolve("Include")?.takeIf { it.isDirectory }
+        ?: sdk?.resolve("include")
+    val hpp = headers?.resolve("vulkan/vulkan.hpp")
+    if (hpp == null || !hpp.isFile) {
+        return null to "vulkan.hpp was not found (set VULKAN_SDK or vulkan.sdk.dir / vulkan.headers.dir)"
+    }
+    val glslc = cartridgeGlslc(sdk, ndk)
+        ?: return null to "glslc was not found in the Vulkan SDK or the NDK shader-tools"
+    val loader = ndk?.let(::cartridgeVulkanLoader)
+        ?: return null to "NDK libvulkan.so was not found"
+    val spirv = sdk?.let(::cartridgeSpirvDir)
+        ?: return null to "SPIRV-HeadersConfig.cmake was not found under the Vulkan SDK"
+    val host = cartridgeHostCompilers(ndk)
+        ?: return null to "no host C++ compiler was found for vulkan-shaders-gen"
+    return CartridgeVulkanLayout(sdk, headers, glslc, loader, spirv, host.first, host.second) to ""
+}
+
+fun cartridgeCmakePath(path: File): String = path.absolutePath.replace('\\', '/')
+
+val cartridgeVulkanRequest = (project.findProperty("enableVulkan") as? String)?.trim()?.lowercase()
+val (detectedVulkan, cartridgeVulkanReason) = detectCartridgeVulkan()
+val cartridgeEnableVulkan = when (cartridgeVulkanRequest) {
+    "false" -> false
+    "true" -> {
+        if (detectedVulkan == null) {
+            throw GradleException(
+                "enableVulkan=true but the Vulkan host tools are incomplete: $cartridgeVulkanReason. " +
+                    "CPU builds omit -PenableVulkan or pass -PenableVulkan=false.",
+            )
+        }
+        true
+    }
+    else -> detectedVulkan != null
+}
+val cartridgeVulkanOffReason = when {
+    cartridgeEnableVulkan -> ""
+    cartridgeVulkanRequest == "false" -> "enableVulkan=false"
+    else -> cartridgeVulkanReason.ifBlank { "Vulkan SDK was not detected" }
+}
+if (cartridgeEnableVulkan) {
+    logger.lifecycle("Cartridge Vulkan backend: ON")
+} else {
+    logger.lifecycle("Cartridge Vulkan backend: OFF ($cartridgeVulkanOffReason)")
+}
+
 android {
     namespace = "dev.cartridge"
     compileSdk = 35
@@ -52,6 +199,17 @@ android {
                 cppFlags += "-std=c++17"
                 // Debug builds of ggml are unusably slow. The app can still be a debug APK.
                 arguments += "-DCMAKE_BUILD_TYPE=Release"
+                arguments += "-DCARTRIDGE_ENABLE_VULKAN=${if (cartridgeEnableVulkan) "ON" else "OFF"}"
+                val layout = detectedVulkan
+                if (cartridgeEnableVulkan && layout != null) {
+                    arguments += "-DCARTRIDGE_VULKAN_HEADERS=${cartridgeCmakePath(layout.headers)}"
+                    arguments += "-DCARTRIDGE_GLSLC=${cartridgeCmakePath(layout.glslc)}"
+                    arguments += "-DCARTRIDGE_VULKAN_LIBRARY=${cartridgeCmakePath(layout.loader)}"
+                    arguments += "-DSPIRV-Headers_DIR=${cartridgeCmakePath(layout.spirvDir)}"
+                    arguments += "-DCARTRIDGE_HOST_C=${cartridgeCmakePath(layout.hostC)}"
+                    arguments += "-DCARTRIDGE_HOST_CXX=${cartridgeCmakePath(layout.hostCxx)}"
+                    layout.sdk?.let { arguments += "-DCARTRIDGE_VULKAN_SDK=${cartridgeCmakePath(it)}" }
+                }
             }
         }
     }

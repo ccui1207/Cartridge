@@ -4,6 +4,7 @@ import android.content.Context
 import dev.cartridge.cartridge.CartridgeArchive
 import dev.cartridge.cartridge.InstalledCartridge
 import dev.cartridge.cartridge.sha256
+import dev.cartridge.engine.InferenceBackend
 import java.io.File
 
 internal data class SavedSession(
@@ -93,6 +94,23 @@ internal class SessionPreferences(context: Context) {
 
     fun saveThreads(count: Int) {
         preferences.edit().putInt("n_threads", count).apply()
+    }
+
+    fun readBackend(): InferenceBackend = InferenceBackend.fromWire(preferences.getString("inference_backend", null))
+
+    fun saveBackend(backend: InferenceBackend) {
+        preferences.edit().putString("inference_backend", backend.wire).apply()
+    }
+
+    fun vulkanInitPending(): Boolean = preferences.getBoolean("vulkan_init_pending", false)
+
+    /** Synchronous. A crash after this line is visible on the next cold start. */
+    fun markVulkanPending() {
+        preferences.edit().putBoolean("vulkan_init_pending", true).commit()
+    }
+
+    fun clearVulkanPending() {
+        preferences.edit().putBoolean("vulkan_init_pending", false).commit()
     }
 
     fun saveSearch(provider: String, tavilyKey: String, searxngUrl: String) {

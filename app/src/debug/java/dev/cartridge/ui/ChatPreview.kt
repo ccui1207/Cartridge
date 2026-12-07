@@ -38,6 +38,8 @@ private fun ChatPreview() {
         onToggleSearch = { false },
         onSaveSearch = { _, _, _ -> },
         onSelectThreads = {},
+        onSelectBackend = {},
+        onProbeVulkan = {},
         onDownloadCatalog = {},
         onCancelCatalog = {},
         onMountCatalog = {},

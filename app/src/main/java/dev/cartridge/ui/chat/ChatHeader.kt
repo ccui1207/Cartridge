@@ -86,6 +86,7 @@ internal fun TelemetryBar(telemetry: Telemetry, modifier: Modifier) {
     val memory = if (telemetry.memoryMb < 0f) "—" else String.format(Locale.US, "%.0f", telemetry.memoryMb)
     val line = buildAnnotatedString {
         withStyle(SpanStyle(color = colors.ink)) { append(telemetry.cartridgeName) }
+        metric(colors, telemetry.backendLabel, "")
         metric(colors, ttft, "ttft")
         metric(colors, elapsed, "ms")
         metric(colors, speed, "tok/s")

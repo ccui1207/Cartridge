@@ -11,6 +11,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,6 +31,7 @@ import dev.cartridge.ui.chat.Transcript
 import dev.cartridge.ui.drawer.SessionDrawer
 import dev.cartridge.ui.settings.RenameDialog
 import dev.cartridge.ui.settings.SettingsSheet
+import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.ui.theme.CartridgeTheme
 import dev.cartridge.ui.theme.cartridgeColors
 import kotlinx.coroutines.launch
@@ -55,6 +57,8 @@ fun ChatScreen(
     onToggleSearch: () -> Boolean,
     onSaveSearch: (String, String, String) -> Unit,
     onSelectThreads: (Int) -> Unit,
+    onSelectBackend: (InferenceBackend) -> Unit,
+    onProbeVulkan: () -> Unit,
     onDownloadCatalog: (String) -> Unit,
     onCancelCatalog: (String) -> Unit,
     onMountCatalog: (String) -> Unit,
@@ -64,6 +68,9 @@ fun ChatScreen(
         val drawerState = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         var settingsOpen by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(settingsOpen) {
+            if (settingsOpen) onProbeVulkan()
+        }
         var renameId by rememberSaveable { mutableStateOf<String?>(null) }
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -159,6 +166,7 @@ fun ChatScreen(
                     onStartRename = { renameId = it },
                     onSaveSearch = onSaveSearch,
                     onSelectThreads = onSelectThreads,
+                    onSelectBackend = onSelectBackend,
                     onDownloadCatalog = onDownloadCatalog,
                     onCancelCatalog = onCancelCatalog,
                     onMountCatalog = onMountCatalog,
