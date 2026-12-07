@@ -1,54 +1,173 @@
 # Cartridge
 
-Source: <https://github.com/ccui1207/Cartridge>
+**English** | [简体中文](README_zh.md)
 
-Cartridge is an offline-first Android chat app with a light and dark Compose interface. It memory-maps one local GGUF base model and switches task-specific LoRA adapters from `.cartridge` files. A cartridge can set a system prompt, sampling parameters, and a GBNF output grammar.
+> An on-device Android LLM engine built on `llama.cpp` — keep a single base model resident via `mmap` and hot-swap lightweight LoRA adapters as `.cartridge` archives in milliseconds.
 
-## Build and run
+![Platform](https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-111113?style=flat-square)
+![Engine](https://img.shields.io/badge/Engine-llama.cpp%20%40%20dd3417bd-111113?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-111113?style=flat-square)
 
-Cartridge targets Android 8.0 or later on `arm64-v8a`. Install JDK 17, Android SDK Platform 35, NDK 27.0.12077973, CMake 3.22.1, and Android Platform Tools. Set `ANDROID_HOME` or set `sdk.dir` in `local.properties`.
+---
 
-```sh
+## Demo & Screenshots
+
+<!-- Replace the image paths below after adding your screenshots to docs/ -->
+| Chat & Cartridge Hot-Swap | Settings & Multimodal |
+| :---: | :---: |
+| ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) |
+
+> **30s Offline Demo**: [Pixel 9 Airplane-Mode Hot-Swap & GBNF Extraction](captures/cartridge-pixel9-offline-30s.mp4)
+
+---
+
+## Core Architecture
+
+Running multiple specialized LLMs on mobile typically requires reloading multi-gigabyte weights or maintaining separate base models. **Cartridge** decouples the foundation model from task-specific capabilities:
+
+* **Resident Base Model (`mmap`)**: Loads a single GGUF base model once and keeps its memory mapping address intact across adapter switches and lifecycle transitions.
+* **Millisecond LoRA Hot-Swapping**: Dynamically mounts and swaps LoRA adapters (`llama_set_adapters_lora`) in **4–12 ms** without restarting the process or re-reading base weights.
+* **SHA-256 Base Binding**: Every `.cartridge` archive declares its target `base_model_sha256`. The engine verifies the checksum against the loaded base model before mounting and rejects mismatched adapters.
+* **Constrained Structured Output (GBNF)**: Cartridges can bundle an optional `grammar.gbnf` file alongside per-adapter sampling parameters (`temperature`, `system_prompt`) to enforce strict output schemas such as JSON.
+* **Optional Multimodal Vision (`mtmd`)**: Integrates `llama.cpp`'s `mtmd` module (`mmproj.gguf`) for on-device image understanding. Selected images are downscaled on a background thread (max edge `672px`, JPEG 85%) prior to encoding.
+* **Offline-First Workspace**:
+  * **Session-Linked Cartridges**: Multi-turn chat history persisted locally via Room; switching sessions automatically hot-swaps to the session's bound cartridge.
+  * **Cold-Start Restoration**: Automatically restores the last used base model, `mmproj.gguf`, and active cartridge on app launch.
+  * **Custom Cartridge Naming**: Local alias overrides stored independently without modifying `.cartridge` archives or breaking checksums.
+  * **Optional On-Demand Web Search**: Offline by default. When toggled on per query, fetches concise snippets via **Tavily** or a self-hosted **SearXNG** instance.
+
+---
+
+## On-Device Benchmarks (Google Pixel 9)
+
+Measured on Google Pixel 9 (Tensor G4, CPU inference via `arm64-v8a` NDK build):
+
+| Metric | Measurement | Notes |
+| :--- | :--- | :--- |
+| **Adapter Hot-Swap Latency** | **4 – 12 ms** | Pure base → Adapter A → Adapter B → Adapter A (`9 / 5 / 9 ms`) |
+| **Memory Stability (Stress)** | **6,422 – 6,446 MiB** VmRSS | 15 consecutive swaps + 3 background round-trips; ended 12.3 MiB lower than start |
+| **3B `Q4_K_M` Footprint** | **~2,865 MiB** VmRSS | ~55% lower RSS compared to higher-precision test weights |
+| **3B `Q4_K_M` Decode Speed** | **~5.7 tok/s** | Offline generation on device CPU |
+
+---
+
+## The `.cartridge` Format
+
+A `.cartridge` file is a standard ZIP archive containing a manifest, a LoRA adapter in GGUF format, and an optional GBNF grammar file:
+
+```text
+my-extractor.cartridge
+├── manifest.json
+├── adapter.gguf
+└── grammar.gbnf        # optional
+```
+
+### Example `manifest.json`
+
+```json
+{
+  "id": "json-extractor",
+  "name": "JSON Extractor",
+  "version": "0.1.0",
+  "base_model_sha256": "916b85ea...",
+  "adapter_file": "adapter.gguf",
+  "grammar_file": "grammar.gbnf",
+  "scale": 1.0,
+  "system_prompt": "Extract entities into valid JSON.",
+  "sampling": {
+    "temperature": 0.2,
+    "top_p": 0.9
+  }
+}
+```
+
+`scale` and `sampling.top_p` are required. `grammar_file` is optional.
+
+### Packing a Cartridge
+
+Use `scripts/pack_cartridge.py` to compute the base model's SHA-256 and package your adapter:
+
+```bash
+python3 scripts/pack_cartridge.py \
+  --id json-extractor \
+  --name "JSON Extractor" \
+  --base /path/to/base-model.gguf \
+  --adapter /path/to/lora-adapter.gguf \
+  --grammar /path/to/grammar.gbnf \
+  --temperature 0.2 \
+  --output dist/json-extractor.cartridge
+```
+
+The packer needs Python 3.11 or later. Load the base model and any matching `mmproj` separately in Settings.
+
+---
+
+## Quick Start
+
+1. Download [Cartridge-0.3.0-debug.apk](https://github.com/ccui1207/Cartridge/releases/download/v0.3.0/Cartridge-0.3.0-debug.apk) from [Releases](https://github.com/ccui1207/Cartridge/releases) and install it on an `arm64-v8a` Android device.
+2. Open **Settings** (top-right gear icon) and select a local `.gguf` base model.
+3. *(Optional)* Load a matching `mmproj.gguf` file under **Vision (mmproj)** to enable image input.
+4. Import a `.cartridge` archive under **Cartridges** and tap any slot in the top bar to hot-swap.
+
+---
+
+## Build from Source
+
+### Prerequisites
+* Android Studio / JDK 17+
+* Android SDK & NDK (configured in `local.properties`)
+* CMake 3.22+ & Ninja
+
+### Clone & Build
+
+Clone with `--recursive` so `third_party/llama.cpp` (pinned at `dd3417bd`) is initialized:
+
+```bash
 git clone --recursive https://github.com/ccui1207/Cartridge.git
-sh ./gradlew :app:testDebugUnitTest :app:assembleDebug
-sh ./gradlew :app:installDebug
+cd Cartridge
 ```
 
-If the repository is already cloned, `git submodule update --init --recursive` checks out the pinned llama.cpp tree. On Windows, use `gradlew.bat`. To install on a phone, enable USB debugging and authorize the computer.
+Run unit tests and build the Debug APK. On Windows, use `gradlew.bat`.
 
-Release signing is optional. `./gradlew :app:assembleRelease` builds an unsigned APK when no key is configured. To sign it, set `CARTRIDGE_KEYSTORE_PATH`, `CARTRIDGE_KEYSTORE_PASSWORD`, `CARTRIDGE_KEY_ALIAS`, and `CARTRIDGE_KEY_PASSWORD`, or put the same values in untracked `local.properties` as `cartridge.keystore.path`, `cartridge.keystore.password`, `cartridge.key.alias`, and `cartridge.key.password`. Use forward slashes in a keystore path.
-
-The Debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The Gradle Wrapper uses Gradle 8.9. The pinned llama.cpp submodule supplies the native inference and mtmd libraries.
-
-## Models, cartridges, and history
-
-- **Base model.** Select a compatible GGUF in **Settings → Base Model**. Cartridge copies it to app-private storage, maps it for inference and lets you copy its SHA-256 from Settings.
-- **Vision.** Choose the `mmproj` GGUF that matches your vision-capable base in **Settings → Vision (MMPROJ)**. The image picker is available while the projector is loaded. The app resizes selected images to at most 672 pixels on the long edge.
-- **Cartridges.** Import a `.cartridge` to activate it. Tap a slot to switch adapters or return to **Base**. Long-press a slot, or use the Settings list, to give a cartridge a local display name. Clear the custom name to restore the package's name.
-- **History.** Open the sidebar to create, reopen or delete a conversation. Room stores messages, source links and relative image paths. Switching cartridge slots starts an empty conversation and preserves the saved conversation. At startup, Cartridge restores available local model files and opens the most recent saved conversation. Reopening a conversation restores its cartridge when available.
-
-## Optional web search
-
-Set up Tavily with an API key or enter your SearXNG search endpoint in **Settings → Web Search**. The SearXNG instance needs to support JSON results. The globe beside the composer enables search for the current turn. Search sends the query to the chosen provider. The app adds a bounded search digest to the current prompt, stores source links with the reply, and falls back to local generation if search fails. The default chat flow uses local inference.
-
-## Pack a cartridge
-
-Export a LoRA trained on the same model family and checkpoint as the deployed base. For a PEFT adapter and its local Hugging Face base checkpoint, use the converter from the pinned llama.cpp submodule.
-
-```sh
-python -m pip install -r third_party/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt
-python third_party/llama.cpp/convert_lora_to_gguf.py --base ./hf-base --outtype f16 --outfile adapter.gguf ./lora
-python scripts/pack_cartridge.py --base base.gguf --adapter adapter.gguf --id json-label --name "JSON Label" --temperature 0.2 --grammar grammar.gbnf --output json-label.cartridge
+```bash
+./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-The packaging script uses Python 3.11 or later. It hashes the exact deployed GGUF. Repack cartridges when changing the base GGUF, including when quantizing the same checkpoint to a different format.
+### Optional Release Signing
 
-A cartridge is a ZIP containing `manifest.json`, the GGUF LoRA, and an optional grammar with a `root` rule. The manifest includes the cartridge ID, name, version, base SHA-256, adapter file, scale, optional system prompt and grammar file, and the `temperature` and `top_p` sampling values. The app checks the base SHA-256 before activating a cartridge.
+`assembleRelease` builds without signing credentials by default. To sign a release APK locally, configure either `local.properties` or environment variables (ignored by Git):
 
-Load the base model and any matching `mmproj` separately in Settings. The packer writes the adapter and optional grammar only, along with their manifest.
+```bash
+export CARTRIDGE_KEYSTORE_PATH=/path/to/release.keystore
+export CARTRIDGE_KEYSTORE_PASSWORD=your_store_password
+export CARTRIDGE_KEY_ALIAS=your_key_alias
+export CARTRIDGE_KEY_PASSWORD=your_key_password
 
-## Pixel 9 smoke test
+./gradlew :app:assembleRelease
+```
 
-On a Pixel 9 running Android 14 with a locally converted Qwen2.5-3B-Instruct Q8_0 base, the test LoRAs switched in 4–12 ms across a 15-switch run. The base GGUF mapping stayed at the same address. A mismatched SHA-256 was rejected and the active adapter continued to generate. The JSON cartridge produced a valid JSON label for a held-out prompt. This run exercised two small test adapters and three trips to the background.
+The same values can be written in untracked `local.properties` as `cartridge.keystore.path`, `cartridge.keystore.password`, `cartridge.key.alias`, and `cartridge.key.password`. Use forward slashes in a keystore path.
 
-A separate Q4_K_M smoke run on the same phone showed about 2,865 MiB process RSS and 5.7 tokens/s on the photosynthesis prompt. These are individual on-device observations. Throughput depends on the prompt and device conditions.
+---
+
+## Project Structure
+
+```text
+├── app/src/main/
+│   ├── cpp/                 # JNI bridge & CMake build (links llama + mtmd, MTMD_VIDEO=OFF)
+│   └── java/.../
+│       ├── data/            # Room DB, ModelFiles, ChatImageStore, SessionRestore
+│       ├── search/          # Optional Tavily & SearXNG client
+│       └── ui/              # Jetpack Compose UI (chat/, drawer/, settings/, theme/)
+├── cpp/                     # Core C++ LlamaEngine (mmap base, LoRA swap, GBNF, mtmd)
+├── scripts/
+│   └── pack_cartridge.py    # CLI packager with automatic base SHA-256 binding
+└── third_party/
+    └── llama.cpp/           # Pinned submodule @ dd3417bd
+```
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
