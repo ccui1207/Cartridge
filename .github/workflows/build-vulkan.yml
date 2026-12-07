@@ -3,7 +3,11 @@ name: Vulkan debug APK
 on:
   push:
     branches:
+      - main
       - feat/vulkan-backend
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:

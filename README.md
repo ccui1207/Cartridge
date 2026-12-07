@@ -33,15 +33,16 @@ Running multiple specialized LLMs on mobile typically requires reloading multi-g
   * **Cold-Start Restoration**: Automatically restores the last used base model, `mmproj.gguf`, and active cartridge on app launch.
   * **Custom Cartridge Naming**: Local alias overrides stored independently without modifying `.cartridge` archives or breaking checksums.
   * **Optional On-Demand Web Search**: Offline by default. When toggled on per query, fetches concise snippets via **Tavily** or a self-hosted **SearXNG** instance.
-* **Same-Session KV Reuse**: Later turns in one chat prefill only the suffix after the shared prefix. The telemetry capsule shows time to first token.
-* **CPU Thread Choice**: Settings offers 2 / 4 / 6 / 8 threads. Changing it rebuilds `llama_context` and leaves the mapped base weights in place.
+* **Same-Session KV Reuse** — Later turns reuse the matching KV prefix and prefill the remaining tokens. Trimming the chat history can shorten the reusable prefix. The telemetry capsule shows time to first token.
+* **CPU Thread Choice** — Settings offers 2, 4, 6, or 8 threads. Changing the thread count rebuilds `llama_context` and leaves the mapped base weights in place.
+* **Vulkan GPU Backend (Beta)** — CPU is the default. On supported builds and devices, select **Vulkan (Beta)** in **Settings → Base Model → Backend**. The vision projector runs on CPU with either inference backend.
 * **Recommended Downloads**: Settings lists checked Qwen GGUF bases, a matching `mmproj`, and starter cartridges. A finished download is SHA-256 verified, then mounted with the existing loaders.
 
 ---
 
 ## On-Device Benchmarks (Google Pixel 9)
 
-Measured on Google Pixel 9 (Tensor G4, CPU inference via `arm64-v8a` NDK build):
+Earlier CPU measurements on Google Pixel 9 (Tensor G4, `arm64-v8a` NDK build).
 
 | Metric | Measurement | Notes |
 | :--- | :--- | :--- |
@@ -49,6 +50,15 @@ Measured on Google Pixel 9 (Tensor G4, CPU inference via `arm64-v8a` NDK build):
 | **Memory Stability (Stress)** | **6,422 – 6,446 MiB** VmRSS | 15 consecutive swaps + 3 background round-trips; ended 12.3 MiB lower than start |
 | **3B `Q4_K_M` Footprint** | **~2,865 MiB** VmRSS | ~55% lower RSS compared to higher-precision test weights |
 | **3B `Q4_K_M` Decode Speed** | **~5.7 tok/s** | Offline generation on device CPU |
+
+A separate Pixel 9 comparison used the same local Qwen2.5-3B-Instruct `Q4_K_M` base and the same prompt in a fresh text conversation for each backend.
+
+| Backend | First token | Decode speed |
+| :--- | ---: | ---: |
+| CPU (4 threads) | 892 ms | 7.06 tok/s |
+| Vulkan Beta (Mali-G715) | 2,861 ms | 7.56 tok/s |
+
+The Vulkan run decoded slightly faster and took longer to produce the first token. These are single-run measurements. In a separate Vulkan check, switching Base → JSON cartridge → Base → JSON cartridge took 10, 11, and 8 ms, and the cartridge produced grammar-constrained JSON.
 
 ---
 
