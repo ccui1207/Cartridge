@@ -13,9 +13,9 @@
 ## 界面与演示
 
 <!-- 将真机截图放入 docs/ 后替换下方路径 -->
-| 对话与卡带毫秒级热切换 | 设置与多模态视觉投影 |
-| :---: | :---: |
-| ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) |
+| 对话与卡带毫秒级热切换 | 设置 | 推荐模型 |
+| :---: | :---: | :---: |
+| ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) | ![推荐模型](docs/screenshot-catalog.png) |
 
 ---
 
@@ -33,6 +33,9 @@
   * **冷启动自动恢复**：重新打开应用时自动恢复上次使用的基座、`mmproj.gguf` 与挂载卡带，跳过重复文件拷贝与哈希计算。
   * **卡带自定义命名**：本地独立保存别名映射，不修改原始 `.cartridge` 包体，不破坏包内校验。
   * **可选按需联网搜索**：默认纯离线运行；手动开启单次联网开关后，支持通过 **Tavily** 或自建 **SearXNG** 抓取精简摘要并附带来源引用。
+* **同会话 KV 复用**：同一段对话的后续轮次只预填充公共前缀之后的新增 token，遥测胶囊显示首字延迟。
+* **CPU 线程数**：设置中可选 2 / 4 / 6 / 8。修改后只重建 `llama_context`，已映射的基座权重保持不动。
+* **推荐资源下载**：设置中列出经过 SHA-256 标注的 Qwen GGUF 基座、配套 `mmproj` 与示例卡带。下载校验通过后，用现有的加载流程一键挂载。
 
 ---
 

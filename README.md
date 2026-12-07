@@ -13,9 +13,9 @@
 ## Demo & Screenshots
 
 <!-- Replace the image paths below after adding your screenshots to docs/ -->
-| Chat & Cartridge Hot-Swap | Settings & Multimodal |
-| :---: | :---: |
-| ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) |
+| Chat & Cartridge Hot-Swap | Settings | Recommended Models |
+| :---: | :---: | :---: |
+| ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) | ![Model catalog](docs/screenshot-catalog.png) |
 
 ---
 
@@ -33,6 +33,9 @@ Running multiple specialized LLMs on mobile typically requires reloading multi-g
   * **Cold-Start Restoration**: Automatically restores the last used base model, `mmproj.gguf`, and active cartridge on app launch.
   * **Custom Cartridge Naming**: Local alias overrides stored independently without modifying `.cartridge` archives or breaking checksums.
   * **Optional On-Demand Web Search**: Offline by default. When toggled on per query, fetches concise snippets via **Tavily** or a self-hosted **SearXNG** instance.
+* **Same-Session KV Reuse**: Later turns in one chat prefill only the suffix after the shared prefix. The telemetry capsule shows time to first token.
+* **CPU Thread Choice**: Settings offers 2 / 4 / 6 / 8 threads. Changing it rebuilds `llama_context` and leaves the mapped base weights in place.
+* **Recommended Downloads**: Settings lists checked Qwen GGUF bases, a matching `mmproj`, and starter cartridges. A finished download is SHA-256 verified, then mounted with the existing loaders.
 
 ---
 
