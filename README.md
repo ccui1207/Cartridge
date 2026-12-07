@@ -17,8 +17,6 @@
 | :---: | :---: |
 | ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) |
 
-> **30s Offline Demo**: [Pixel 9 Airplane-Mode Hot-Swap & GBNF Extraction](captures/cartridge-pixel9-offline-30s.mp4)
-
 ---
 
 ## Core Architecture

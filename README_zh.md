@@ -17,8 +17,6 @@
 | :---: | :---: |
 | ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) |
 
-> **30 秒断网实测演示**：[Pixel 9 飞行模式下热切换与 GBNF 结构化提取](captures/cartridge-pixel9-offline-30s.mp4)
-
 ---
 
 ## 核心架构与特性
