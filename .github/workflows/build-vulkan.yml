@@ -3,7 +3,11 @@ name: Vulkan debug APK
 on:
   push:
     branches:
+      - main
       - feat/vulkan-backend
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -45,13 +49,24 @@ jobs:
           # enables Vulkan when SPIRV-HeadersConfig.cmake sits under VULKAN_SDK.
           sudo apt-get install -y libvulkan-dev glslc spirv-headers
 
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install NDK and record sdk.dir
         run: |
           set -euo pipefail
-          sdkmanager --install \
+          # ubuntu-latest already has the SDK. setup-android@v3 still installs the
+          # removed "tools" package and fails before Gradle starts.
+          if [ -z "${ANDROID_SDK_ROOT:-}" ]; then
+            ANDROID_SDK_ROOT=/usr/local/lib/android/sdk
+          fi
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_HOME=${ANDROID_SDK_ROOT}" >> "${GITHUB_ENV}"
+          export ANDROID_SDK_ROOT
+          export ANDROID_HOME="${ANDROID_SDK_ROOT}"
+          sdkmanager="${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          test -x "${sdkmanager}"
+          set +o pipefail
+          yes | "${sdkmanager}" --licenses >/dev/null || true
+          set -o pipefail
+          "${sdkmanager}" --install \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "cmake;3.22.1" \
@@ -75,21 +90,19 @@ jobs:
           chmod +x ./gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug -PenableVulkan=true --console=plain
 
-      - name: Check that CMake enabled GGML_VULKAN
+      - name: Verify Vulkan configuration and APK contents
         run: |
           set -euo pipefail
-          stdout="$(find app/build/intermediates/cxx -name configure_stdout.txt | head -n 1)"
-          cache="$(find app/.cxx -name CMakeCache.txt | head -n 1)"
-          test -n "${stdout}"
-          test -n "${cache}"
-          echo "configure log: ${stdout}"
-          echo "cmake cache: ${cache}"
-          grep -n "Cartridge Vulkan backend: ON" "${stdout}"
-          grep -n "Including Vulkan backend" "${stdout}"
-          grep -n "Vulkan found" "${stdout}"
-          grep -n "^GGML_VULKAN:BOOL=ON" "${cache}"
-          grep -n "^CARTRIDGE_ENABLE_VULKAN:BOOL=ON" "${cache}"
-          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'libggml-vulkan.so'
+          MAIN_CACHE="$(find app/.cxx -path '*/arm64-v8a/CMakeCache.txt' ! -path '*vulkan-shaders-gen-build*' -print -quit)"
+          echo "Checking main CMakeCache: ${MAIN_CACHE}"
+          test -n "${MAIN_CACHE}"
+          grep -Fx 'GGML_VULKAN:BOOL=ON' "${MAIN_CACHE}"
+          grep -Fx 'CARTRIDGE_ENABLE_VULKAN:BOOL=ON' "${MAIN_CACHE}"
+
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          echo "Checking APK: ${APK}"
+          test -f "${APK}"
+          unzip -Z1 "${APK}" | grep -Fx 'lib/arm64-v8a/libggml-vulkan.so'
 
       - name: Upload Vulkan debug APK
         uses: actions/upload-artifact@v4

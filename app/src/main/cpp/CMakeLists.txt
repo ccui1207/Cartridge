@@ -76,7 +76,19 @@ if(CARTRIDGE_ENABLE_VULKAN)
         message(FATAL_ERROR
             "CARTRIDGE_ENABLE_VULKAN=ON but libvulkan.so was not found: ${CARTRIDGE_VULKAN_LIBRARY}")
     endif()
-    set(Vulkan_INCLUDE_DIR "${CARTRIDGE_VULKAN_HEADERS}" CACHE PATH "" FORCE)
+    # /usr/include is an implicit host include, so CMake drops -I/usr/include and
+    # the Android clang never sees vulkan.hpp. Stage the headers inside the build tree.
+    set(_cartridge_vk_stage "${CMAKE_BINARY_DIR}/cartridge-vulkan-headers")
+    file(MAKE_DIRECTORY "${_cartridge_vk_stage}")
+    file(COPY "${CARTRIDGE_VULKAN_HEADERS}/vulkan" DESTINATION "${_cartridge_vk_stage}")
+    if(EXISTS "${CARTRIDGE_VULKAN_HEADERS}/vk_video")
+        file(COPY "${CARTRIDGE_VULKAN_HEADERS}/vk_video" DESTINATION "${_cartridge_vk_stage}")
+    endif()
+    if(EXISTS "${CARTRIDGE_VULKAN_HEADERS}/spirv")
+        file(COPY "${CARTRIDGE_VULKAN_HEADERS}/spirv" DESTINATION "${_cartridge_vk_stage}")
+    endif()
+    set(Vulkan_INCLUDE_DIR "${_cartridge_vk_stage}" CACHE PATH "" FORCE)
+    set(GGML_VULKAN_SPIRV_INCLUDE_DIR "${_cartridge_vk_stage}" CACHE PATH "" FORCE)
     set(Vulkan_LIBRARY "${CARTRIDGE_VULKAN_LIBRARY}" CACHE FILEPATH "" FORCE)
     set(Vulkan_GLSLC_EXECUTABLE "${CARTRIDGE_GLSLC}" CACHE FILEPATH "" FORCE)
     if(CARTRIDGE_VULKAN_SDK)
@@ -135,6 +147,16 @@ target_link_libraries(cartridge PRIVATE
     log)
 
 if(CARTRIDGE_ENABLE_VULKAN)
+    if(TARGET Vulkan::Vulkan)
+        set_target_properties(Vulkan::Vulkan PROPERTIES
+            IMPORTED_LOCATION "${CARTRIDGE_VULKAN_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${_cartridge_vk_stage}")
+    endif()
+    if(TARGET SPIRV-Headers::SPIRV-Headers)
+        set_property(TARGET SPIRV-Headers::SPIRV-Headers
+            PROPERTY INTERFACE_INCLUDE_DIRECTORIES "${_cartridge_vk_stage}")
+    endif()
+    target_include_directories(ggml-vulkan SYSTEM PRIVATE "${_cartridge_vk_stage}")
     target_link_libraries(cartridge PRIVATE ggml-vulkan)
     target_compile_definitions(cartridge PRIVATE CARTRIDGE_HAS_VULKAN=1)
 else()
