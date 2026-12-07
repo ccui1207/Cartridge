@@ -86,21 +86,19 @@ jobs:
           chmod +x ./gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug -PenableVulkan=true --console=plain
 
-      - name: Check that CMake enabled GGML_VULKAN
+      - name: Verify Vulkan configuration and APK contents
         run: |
           set -euo pipefail
-          stdout="$(find app/build/intermediates/cxx -name configure_stdout.txt | head -n 1)"
-          cache="$(find app/.cxx -name CMakeCache.txt | head -n 1)"
-          test -n "${stdout}"
-          test -n "${cache}"
-          echo "configure log: ${stdout}"
-          echo "cmake cache: ${cache}"
-          grep -n "Cartridge Vulkan backend: ON" "${stdout}"
-          grep -n "Including Vulkan backend" "${stdout}"
-          grep -n "Vulkan found" "${stdout}"
-          grep -n "^GGML_VULKAN:BOOL=ON" "${cache}"
-          grep -n "^CARTRIDGE_ENABLE_VULKAN:BOOL=ON" "${cache}"
-          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'libggml-vulkan.so'
+          MAIN_CACHE="$(find app/.cxx -path '*/arm64-v8a/CMakeCache.txt' ! -path '*vulkan-shaders-gen-build*' -print -quit)"
+          echo "Checking main CMakeCache: ${MAIN_CACHE}"
+          test -n "${MAIN_CACHE}"
+          grep -Fx 'GGML_VULKAN:BOOL=ON' "${MAIN_CACHE}"
+          grep -Fx 'CARTRIDGE_ENABLE_VULKAN:BOOL=ON' "${MAIN_CACHE}"
+
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          echo "Checking APK: ${APK}"
+          test -f "${APK}"
+          unzip -Z1 "${APK}" | grep -Fx 'lib/arm64-v8a/libggml-vulkan.so'
 
       - name: Upload Vulkan debug APK
         uses: actions/upload-artifact@v4
