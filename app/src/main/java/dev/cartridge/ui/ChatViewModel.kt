@@ -29,9 +29,13 @@ import dev.cartridge.data.RestoredSession
 import dev.cartridge.data.SessionEntity
 import dev.cartridge.data.SessionPreferences
 import dev.cartridge.data.cartridgeDatabase
+import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.engine.NativeEngine
+import dev.cartridge.engine.VulkanDeviceInfo
+import dev.cartridge.engine.bootInferenceBackend
 import dev.cartridge.engine.defaultThreadCount
 import dev.cartridge.engine.snapThreadCount
+import dev.cartridge.engine.vulkanOptionEnabled
 import dev.cartridge.search.SearchConfig
 import dev.cartridge.search.SearchProvider
 import dev.cartridge.search.WebSearchRepository
@@ -64,6 +68,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var runId = 0L
     private val webSearch = WebSearchRepository()
     private val downloader = ModelDownloader(HttpDownloadTransport(), viewModelScope)
+    private val bootBackend = bootInferenceBackend(sessions.readBackend(), sessions.vulkanInitPending()).also { boot ->
+        if (boot.notice != null) {
+            sessions.saveBackend(InferenceBackend.CPU)
+            sessions.clearVulkanPending()
+        }
+    }
+    private val vulkanProbeSkipped = bootBackend.notice != null
+    private var vulkanProbed = false
     private val uiState = MutableStateFlow(
         ChatUiState(
             busy = true,
@@ -74,7 +86,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             searxngUrl = sessions.readSearxngUrl(),
             nThreads = sessions.readThreads()?.let(::snapThreadCount)
                 ?: defaultThreadCount(Runtime.getRuntime().availableProcessors()),
+            backend = bootBackend.backend,
+            hint = bootBackend.notice.orEmpty(),
             catalogReady = installedCatalogIds(application.filesDir),
+            telemetry = Telemetry(backendLabel = bootBackend.backend.shortLabel),
         ),
     )
     private var generation: Job? = null
@@ -168,7 +183,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     uiState.update { it.copy(status = "正在映射基座模型") }
                     openingCandidate = true
                     prepareThreads()
-                    NativeEngine.loadBaseModel(dest.absolutePath)
+                    loadNativeBase(dest.absolutePath)
                     ensureActive()
                     if (!sessions.saveBase(dest, hash)) {
                         if (previousBase != null) {
@@ -188,7 +203,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     if (ex is CancellationException) throw ex
                     val recovered = !openingCandidate || (previousBase != null && runCatching {
                         prepareThreads()
-                        NativeEngine.loadBaseModel(previousBase.absolutePath)
+                        loadNativeBase(previousBase.absolutePath)
                         models.projectionAt(previousMmproj)?.let { NativeEngine.loadMmproj(it.absolutePath) }
                         previous.cartridges.firstOrNull { it.manifest.id == previous.mountedId }
                             ?.let(::mountNative)
@@ -205,8 +220,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             ChatUiState(
                                 names = names,
                                 nThreads = it.nThreads,
+                                backend = it.backend,
+                                vulkanBuilt = it.vulkanBuilt,
+                                vulkanAvailable = it.vulkanAvailable,
+                                vulkanDeviceName = it.vulkanDeviceName,
+                                hint = it.hint,
                                 downloads = it.downloads,
                                 catalogReady = it.catalogReady,
+                                telemetry = it.telemetry,
                             )
                         }
                         state.copy(busy = false, status = "", error = ex.message ?: "模型加载失败", names = names)
@@ -221,6 +242,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun restoreSession() {
+        if (uiState.value.backend == InferenceBackend.VULKAN) {
+            probeVulkanLocked()
+        }
         val saved = sessions.read()
         try {
             val restored = models.restore(saved)
@@ -232,7 +256,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             prepareThreads()
-            NativeEngine.loadBaseModel(restored.base.absolutePath)
+            loadNativeBase(restored.base.absolutePath)
             if (saved.basePath == null) sessions.saveBase(restored.base, restored.sha256)
             val mmproj = loadSavedMmproj()
 
@@ -398,7 +422,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val previousMmproj = sessions.readMmproj()
         try {
             prepareThreads()
-            NativeEngine.loadBaseModel(file.absolutePath)
+            loadNativeBase(file.absolutePath)
             if (!sessions.saveBase(file, hash)) {
                 throw IllegalStateException("无法保存基座设置")
             }
@@ -412,7 +436,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (ex is CancellationException) throw ex
             val recovered = previousBase != null && previousBase.absolutePath != file.absolutePath && runCatching {
                 prepareThreads()
-                NativeEngine.loadBaseModel(previousBase.absolutePath)
+                loadNativeBase(previousBase.absolutePath)
                 models.projectionAt(previousMmproj)?.let { NativeEngine.loadMmproj(it.absolutePath) }
                 previous.cartridges.firstOrNull { it.manifest.id == previous.mountedId }?.let(::mountNative)
             }.isSuccess
@@ -425,7 +449,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val state = if (recovered) {
                     it
                 } else {
-                    ChatUiState(names = names, nThreads = it.nThreads, downloads = it.downloads, catalogReady = it.catalogReady)
+                    ChatUiState(
+                        names = names,
+                        nThreads = it.nThreads,
+                        backend = it.backend,
+                        vulkanBuilt = it.vulkanBuilt,
+                        vulkanAvailable = it.vulkanAvailable,
+                        vulkanDeviceName = it.vulkanDeviceName,
+                        hint = it.hint,
+                        downloads = it.downloads,
+                        catalogReady = it.catalogReady,
+                        telemetry = it.telemetry,
+                    )
                 }
                 state.copy(busy = false, status = "", error = ex.message ?: "模型加载失败", names = names)
             }
@@ -775,6 +810,129 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         uiState.update { it.copy(webSearch = !it.webSearch, hint = "") }
         return true
+    }
+
+    fun probeVulkanDevice() {
+        if (vulkanProbeSkipped || vulkanProbed) return
+        viewModelScope.launch(Dispatchers.IO) {
+            gate.withLock { probeVulkanLocked() }
+        }
+    }
+
+    private fun probeVulkanLocked() {
+        if (vulkanProbeSkipped || vulkanProbed) return
+        vulkanProbed = true
+        val built = runCatching { NativeEngine.hasVulkan() }.getOrDefault(false)
+        if (!built) {
+            if (uiState.value.backend == InferenceBackend.VULKAN) {
+                sessions.saveBackend(InferenceBackend.CPU)
+            }
+            uiState.update {
+                it.copy(
+                    vulkanBuilt = false,
+                    vulkanAvailable = false,
+                    vulkanDeviceName = "",
+                    backend = InferenceBackend.CPU,
+                    telemetry = it.telemetry.copy(backendLabel = InferenceBackend.CPU.shortLabel),
+                )
+            }
+            return
+        }
+        sessions.markVulkanPending()
+        val info = runCatching { NativeEngine.vulkanDeviceInfo() }.getOrElse {
+            VulkanDeviceInfo(false, "", "")
+        }
+        sessions.clearVulkanPending()
+        uiState.update { state ->
+            val enabled = vulkanOptionEnabled(true, info.available)
+            val backend = if (state.backend == InferenceBackend.VULKAN && !enabled) {
+                InferenceBackend.CPU
+            } else {
+                state.backend
+            }
+            if (backend != state.backend) sessions.saveBackend(backend)
+            state.copy(
+                vulkanBuilt = true,
+                vulkanAvailable = info.available,
+                vulkanDeviceName = info.name,
+                backend = backend,
+                telemetry = state.telemetry.copy(backendLabel = backend.shortLabel),
+            )
+        }
+    }
+
+    fun setBackend(choice: InferenceBackend) {
+        val state = uiState.value
+        if (choice == state.backend || state.busy || state.generating) return
+        if (choice == InferenceBackend.VULKAN && !vulkanOptionEnabled(state.vulkanBuilt, state.vulkanAvailable)) return
+        val base = activeBase
+        sessions.saveBackend(choice)
+        uiState.update {
+            it.copy(backend = choice, telemetry = it.telemetry.copy(backendLabel = choice.shortLabel))
+        }
+        if (base == null) return
+        val mountedId = state.mountedId
+        val cartridges = state.cartridges
+        uiState.update { it.copy(busy = true, status = "正在切换推理后端", error = "") }
+        NativeEngine.cancel()
+        generation?.cancel()
+        viewModelScope.launch(Dispatchers.IO) {
+            gate.withLock {
+                try {
+                    prepareThreads()
+                    loadNativeBase(base.absolutePath)
+                    val mmproj = loadSavedMmproj()
+                    val mounted = cartridges.firstOrNull { it.manifest.id == mountedId }
+                    val elapsed = mounted?.let { runCatching { mountNative(it) }.getOrNull() }
+                    uiState.update {
+                        it.copy(
+                            busy = false,
+                            status = "",
+                            error = mmproj.second,
+                            modelReady = true,
+                            mountedId = if (elapsed != null) mountedId else null,
+                            mmprojReady = mmproj.first != null,
+                            mmprojLabel = mmproj.first?.name.orEmpty(),
+                            telemetry = it.telemetry.copy(
+                                cartridgeName = labelOf(mounted?.takeIf { elapsed != null }),
+                                switchMs = elapsed ?: -1,
+                                ttftMs = -1,
+                                tokensPerSecond = 0f,
+                                backendLabel = it.backend.shortLabel,
+                            ),
+                        )
+                    }
+                } catch (ex: Exception) {
+                    if (ex is CancellationException) throw ex
+                    uiState.update { it.copy(busy = false, status = "", error = ex.message ?: "切换后端失败") }
+                }
+            }
+        }
+    }
+
+    private fun loadNativeBase(path: String) {
+        val backend = uiState.value.backend
+        NativeEngine.setInferenceBackend(backend.nativeId)
+        if (backend == InferenceBackend.VULKAN) {
+            sessions.markVulkanPending()
+        }
+        try {
+            NativeEngine.loadBaseModel(path)
+            if (backend == InferenceBackend.VULKAN) sessions.clearVulkanPending()
+        } catch (ex: RuntimeException) {
+            if (backend != InferenceBackend.VULKAN) throw ex
+            sessions.saveBackend(InferenceBackend.CPU)
+            sessions.clearVulkanPending()
+            uiState.update {
+                it.copy(
+                    backend = InferenceBackend.CPU,
+                    hint = "Vulkan 加载失败，已回退至 CPU 模式",
+                    telemetry = it.telemetry.copy(backendLabel = InferenceBackend.CPU.shortLabel),
+                )
+            }
+            NativeEngine.setInferenceBackend(InferenceBackend.CPU.nativeId)
+            NativeEngine.loadBaseModel(path)
+        }
     }
 
     fun setThreads(count: Int) {

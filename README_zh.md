@@ -134,6 +134,8 @@ cd Cartridge
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
+Vulkan 是可选项，未检测到 SDK 时保持 CPU 编译。可设置环境变量 `VULKAN_SDK`，或在 `local.properties` 中写 `vulkan.sdk.dir` / `vulkan.headers.dir`。`glslc` 可来自该 SDK 或 NDK 的 `shader-tools`，链接使用 NDK 的 `libvulkan.so`。需要强制启用时执行 `./gradlew :app:assembleDebug -PenableVulkan=true`，纯 CPU 构建则加 `-PenableVulkan=false`。
+
 ### 可选：本地 Release 签名
 
 `assembleRelease` 默认无需签名配置即可直接编译。如需本地输出正式签名包，可在未跟踪的 `local.properties` 或环境变量中配置密钥参数：

@@ -3,6 +3,13 @@
     *;
 }
 
+-keep class dev.cartridge.engine.VulkanDeviceInfo {
+    <init>(boolean, java.lang.String, java.lang.String);
+    boolean available;
+    java.lang.String name;
+    java.lang.String memory;
+}
+
 -keep interface dev.cartridge.engine.NativeEngine$TokenCallback {
     boolean onToken(java.lang.String);
 }

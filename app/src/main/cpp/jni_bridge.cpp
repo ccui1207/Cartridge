@@ -373,3 +373,57 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_dev_cartridge_engine_NativeEngine_lastTtftMillis(JNIEnv*, jclass) {
     return static_cast<jlong>(LlamaEngine::instance().lastTtftMillis());
 }
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_cartridge_engine_NativeEngine_hasVulkan(JNIEnv*, jclass) {
+#if CARTRIDGE_HAS_VULKAN
+    return JNI_TRUE;
+#else
+    return JNI_FALSE;
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_setInferenceBackend(JNIEnv* env, jclass, jint backend) {
+    try {
+        const InferenceBackend choice = backend == static_cast<jint>(InferenceBackend::Vulkan)
+            ? InferenceBackend::Vulkan
+            : InferenceBackend::Cpu;
+        LlamaEngine::instance().setInferenceBackend(choice);
+    } catch (const std::exception& ex) {
+        logError("setInferenceBackend", ex);
+        throwJava(env, ex.what());
+    }
+}
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_dev_cartridge_engine_NativeEngine_vulkanDeviceInfo(JNIEnv* env, jclass) {
+    try {
+        const GpuDeviceInfo info = LlamaEngine::instance().vulkanDevice();
+        jclass type = env->FindClass("dev/cartridge/engine/VulkanDeviceInfo");
+        if (!type) {
+            return nullptr;
+        }
+        jmethodID ctor = env->GetMethodID(type, "<init>", "(ZLjava/lang/String;Ljava/lang/String;)V");
+        if (!ctor) {
+            env->DeleteLocalRef(type);
+            return nullptr;
+        }
+        jstring name = utf8().make(env, info.name);
+        jstring memory = utf8().make(env, info.memory);
+        jobject created = env->NewObject(
+            type,
+            ctor,
+            info.available ? JNI_TRUE : JNI_FALSE,
+            name,
+            memory);
+        env->DeleteLocalRef(name);
+        env->DeleteLocalRef(memory);
+        env->DeleteLocalRef(type);
+        return created;
+    } catch (const std::exception& ex) {
+        logError("vulkanDeviceInfo", ex);
+        throwJava(env, ex.what());
+        return nullptr;
+    }
+}

@@ -1,7 +1,11 @@
 #include "LlamaEngine.h"
 
+#include "ggml-backend.h"
 #include "mtmd.h"
 #include "mtmd-helper.h"
+#if CARTRIDGE_HAS_VULKAN
+#include "ggml-vulkan.h"
+#endif
 
 #include <android/log.h>
 
@@ -9,6 +13,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -118,6 +123,31 @@ int32_t reuseAfterWindow(int32_t prefix_length, int32_t n_keep, int32_t n_discar
     const int32_t overlap = std::min(n_discard, prefix_length - n_keep);
     return prefix_length - overlap;
 }
+
+void setVulkanEnvDisabled(bool disabled) {
+    if (disabled) {
+        setenv("GGML_DISABLE_VULKAN", "1", 1);
+    } else {
+        unsetenv("GGML_DISABLE_VULKAN");
+    }
+}
+
+ggml_backend_dev_t gpuDevice() {
+    ggml_backend_dev_t device = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU);
+    if (!device) {
+        device = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU);
+    }
+    return device;
+}
+
+#if CARTRIDGE_HAS_VULKAN
+std::string formatDeviceMegabytes(size_t bytes) {
+    const double megabytes = static_cast<double>(bytes) / (1024.0 * 1024.0);
+    char buffer[64];
+    std::snprintf(buffer, sizeof(buffer), "%.0f MB", megabytes);
+    return buffer;
+}
+#endif
 
 std::string readFileLimited(const std::string& path, size_t limit) {
     std::ifstream in(path, std::ios::binary);
@@ -248,17 +278,22 @@ void LlamaEngine::loadBaseModel(const std::string& path) {
     if (path.empty()) {
         throw std::runtime_error("model path is empty");
     }
-    if (model_ && path == model_path_) {
+    if (model_ && path == model_path_ && loaded_backend_ == requested_backend_) {
         return;
     }
 
     releaseLocked();
-    llama_backend_init();
-    backend_ready_ = true;
+    prepareBackendLocked();
 
     try {
+        if (requested_backend_ == InferenceBackend::Vulkan) {
+            ensureVulkanRegisteredLocked();
+            if (!gpuDevice()) {
+                throw std::runtime_error("Vulkan GPU is not available");
+            }
+        }
         llama_model_params model_params = llama_model_default_params();
-        model_params.n_gpu_layers = 0;
+        model_params.n_gpu_layers = requested_backend_ == InferenceBackend::Vulkan ? kVulkanGpuLayers : 0;
         model_params.load_mode = LLAMA_LOAD_MODE_MMAP;
 
         model_ = llama_model_load_from_file(path.c_str(), model_params);
@@ -274,11 +309,109 @@ void LlamaEngine::loadBaseModel(const std::string& path) {
         const int32_t threads = threads_explicit_ ? n_threads_ : autoThreadCount();
         createContextLocked(threads);
         model_path_ = path;
+        loaded_backend_ = requested_backend_;
         ++epoch_;
+        __android_log_print(
+            ANDROID_LOG_INFO,
+            "Cartridge",
+            "backend=%s n_gpu_layers=%d",
+            backendLabelLocked(),
+            gpuLayersLocked());
     } catch (...) {
         releaseLocked();
         throw;
     }
+}
+
+void LlamaEngine::prepareBackendLocked() {
+    if (backend_ready_) {
+        if (requested_backend_ == InferenceBackend::Vulkan) {
+            ensureVulkanRegisteredLocked();
+        }
+        return;
+    }
+    setVulkanEnvDisabled(requested_backend_ != InferenceBackend::Vulkan);
+    llama_backend_init();
+    backend_ready_ = true;
+#if CARTRIDGE_HAS_VULKAN
+    vulkan_registered_ = requested_backend_ == InferenceBackend::Vulkan && gpuDevice() != nullptr;
+#else
+    vulkan_registered_ = false;
+#endif
+}
+
+void LlamaEngine::ensureVulkanRegisteredLocked() {
+#if CARTRIDGE_HAS_VULKAN
+    if (vulkan_registered_ && gpuDevice() != nullptr) {
+        return;
+    }
+    setVulkanEnvDisabled(false);
+    if (!backend_ready_) {
+        llama_backend_init();
+        backend_ready_ = true;
+    }
+    if (gpuDevice() == nullptr) {
+        if (ggml_backend_reg_t registration = ggml_backend_vk_reg()) {
+            ggml_backend_register(registration);
+        }
+    }
+    vulkan_registered_ = gpuDevice() != nullptr;
+#else
+    vulkan_registered_ = false;
+#endif
+}
+
+const char* LlamaEngine::backendLabelLocked() const {
+    const InferenceBackend backend = model_ ? loaded_backend_ : requested_backend_;
+    return backend == InferenceBackend::Vulkan ? "VULKAN" : "CPU";
+}
+
+int32_t LlamaEngine::gpuLayersLocked() const {
+    const InferenceBackend backend = model_ ? loaded_backend_ : requested_backend_;
+    return backend == InferenceBackend::Vulkan ? kVulkanGpuLayers : 0;
+}
+
+void LlamaEngine::setInferenceBackend(InferenceBackend backend) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (generating_) {
+        throw std::runtime_error("cannot change backend during generation");
+    }
+#if CARTRIDGE_HAS_VULKAN
+    requested_backend_ = backend;
+#else
+    (void)backend;
+    requested_backend_ = InferenceBackend::Cpu;
+#endif
+}
+
+InferenceBackend LlamaEngine::inferenceBackend() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return requested_backend_;
+}
+
+GpuDeviceInfo LlamaEngine::vulkanDevice() {
+    std::lock_guard<std::mutex> lock(mu_);
+#if !CARTRIDGE_HAS_VULKAN
+    return {};
+#else
+    try {
+        ensureVulkanRegisteredLocked();
+    } catch (const std::exception&) {
+        return {};
+    }
+    ggml_backend_dev_t device = gpuDevice();
+    if (!device) {
+        return {};
+    }
+    ggml_backend_dev_props props = {};
+    ggml_backend_dev_get_props(device, &props);
+    GpuDeviceInfo info;
+    info.available = true;
+    const char* label = props.description && props.description[0] ? props.description : props.name;
+    info.name = label ? label : "";
+    info.memory = formatDeviceMegabytes(props.memory_free) + " free / " + formatDeviceMegabytes(props.memory_total);
+    return info;
+#endif
 }
 
 int64_t LlamaEngine::switchCartridge(
@@ -347,6 +480,13 @@ int64_t LlamaEngine::switchCartridge(
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started);
     last_switch_ms_.store(elapsed.count(), std::memory_order_relaxed);
+    __android_log_print(
+        ANDROID_LOG_INFO,
+        "Cartridge",
+        "backend=%s n_gpu_layers=%d switch=%lld ms",
+        backendLabelLocked(),
+        gpuLayersLocked(),
+        static_cast<long long>(elapsed.count()));
     return elapsed.count();
 }
 
@@ -391,7 +531,14 @@ void LlamaEngine::loadMmproj(const std::string& path) {
 
     freeVisionLocked();
     mtmd_context_params params = mtmd_context_params_default();
+    // The projector stays on CPU. Offloading it next to a Vulkan-resident base
+    // model stacks both working sets on the same phone memory.
     params.use_gpu = false;
+    __android_log_print(
+        ANDROID_LOG_INFO,
+        "Cartridge",
+        "mtmd use_gpu=0 backend=%s",
+        backendLabelLocked());
     params.n_threads = n_threads_ > 0 ? n_threads_ : autoThreadCount();
     params.warmup = false;
     params.print_timings = false;
@@ -643,11 +790,13 @@ void LlamaEngine::generateStream(
                 __android_log_print(
                     ANDROID_LOG_INFO,
                     "Cartridge",
-                    "ttft %lld ms match %d discard %d prefill %d",
+                    "ttft %lld ms match %d discard %d prefill %d backend=%s n_gpu_layers=%d",
                     static_cast<long long>(ttft),
                     n_match,
                     n_discard,
-                    prefill);
+                    prefill,
+                    backendLabelLocked(),
+                    gpuLayersLocked());
                 ttft_logged = true;
             }
 
@@ -681,6 +830,13 @@ void LlamaEngine::generateStream(
             n_keep_ = n_keep;
             cache_dirty_.store(false, std::memory_order_relaxed);
         }
+        __android_log_print(
+            ANDROID_LOG_INFO,
+            "Cartridge",
+            "backend=%s n_gpu_layers=%d tok/s=%.2f",
+            backendLabelLocked(),
+            gpuLayersLocked(),
+            tokens_per_sec_.load(std::memory_order_relaxed));
         finish();
     } catch (const GenerationCancelled&) {
         if (!lock.owns_lock()) {
@@ -872,6 +1028,8 @@ void LlamaEngine::releaseLocked() {
         llama_backend_free();
         backend_ready_ = false;
     }
+    vulkan_registered_ = false;
+    loaded_backend_ = InferenceBackend::Cpu;
 
     model_path_.clear();
     mmproj_path_.clear();

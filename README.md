@@ -134,6 +134,8 @@ Run unit tests and build the Debug APK. On Windows, use `gradlew.bat`.
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
+Vulkan is optional and stays off unless a SDK is detected. Set `VULKAN_SDK`, or `vulkan.sdk.dir` / `vulkan.headers.dir` in `local.properties`. `glslc` may come from that SDK or the NDK `shader-tools`, and the build links the NDK `libvulkan.so`. Force it with `./gradlew :app:assembleDebug -PenableVulkan=true`, or keep the CPU build with `-PenableVulkan=false`.
+
 ### Optional Release Signing
 
 `assembleRelease` builds without signing credentials by default. To sign a release APK locally, configure either `local.properties` or environment variables (ignored by Git):

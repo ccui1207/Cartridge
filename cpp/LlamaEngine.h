@@ -48,6 +48,17 @@ struct ChatTurn {
     std::string content;
 };
 
+enum class InferenceBackend {
+    Cpu = 0,
+    Vulkan = 1,
+};
+
+struct GpuDeviceInfo {
+    bool available = false;
+    std::string name;
+    std::string memory;
+};
+
 class LlamaEngine {
 public:
     using TokenCallback = std::function<bool(const std::string& piece)>;
@@ -55,6 +66,8 @@ public:
     static constexpr size_t kLruCapacity = 3;
     static constexpr uint32_t kContextTokens = 2048;
     static constexpr uint32_t kBatchTokens = 512;
+    // Whole-model offload. Kept as a named constant so small-memory phones can lower it later.
+    static constexpr int32_t kVulkanGpuLayers = 99;
 
     static LlamaEngine& instance();
 
@@ -112,6 +125,14 @@ public:
     void setThreads(int32_t count);
     int32_t threadCount() const;
 
+    // CPU keeps n_gpu_layers at 0. Vulkan offloads kVulkanGpuLayers and is a no-op
+    // until the next loadBaseModel. The preference itself is stored by Kotlin.
+    void setInferenceBackend(InferenceBackend backend);
+    InferenceBackend inferenceBackend() const;
+    // Empty when this build has no Vulkan backend or the device has no GPU.
+    // Integrated phone GPUs are reported as IGPU by ggml, so both types are checked.
+    GpuDeviceInfo vulkanDevice();
+
     // Cooperative cancel. Safe to call from any thread, including the token callback.
     void cancel();
 
@@ -149,6 +170,10 @@ private:
     void clearAdaptersLocked();
     void invalidateCacheLocked();
     void clearKvLocked();
+    void prepareBackendLocked();
+    void ensureVulkanRegisteredLocked();
+    const char* backendLabelLocked() const;
+    int32_t gpuLayersLocked() const;
     // Rewrite the KV tail so it matches tokenize(prompt + assistant + template closer).
     // Returns false only when the cache was cleared because the rewrite failed.
     bool sealAssistantTurnLocked(const std::string& prompt, const std::string& assistant);
@@ -166,6 +191,9 @@ private:
     uint64_t epoch_ = 0;
     bool generating_ = false;
     bool backend_ready_ = false;
+    bool vulkan_registered_ = false;
+    InferenceBackend requested_backend_ = InferenceBackend::Cpu;
+    InferenceBackend loaded_backend_ = InferenceBackend::Cpu;
 
     llama_model* model_ = nullptr;
     mtmd_context* vision_ = nullptr;

@@ -39,7 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.cartridge.displayName
+import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.engine.ThreadChoices
+import dev.cartridge.engine.vulkanOptionEnabled
 import dev.cartridge.ui.ChatUiState
 import dev.cartridge.ui.theme.cartridgeColors
 import kotlinx.coroutines.delay
@@ -51,6 +53,7 @@ internal fun BaseModelSettings(
     state: ChatUiState,
     onPickModel: () -> Unit,
     onSelectThreads: (Int) -> Unit,
+    onSelectBackend: (InferenceBackend) -> Unit,
     onBrowseModels: () -> Unit,
 ) {
     val colors = cartridgeColors()
@@ -125,6 +128,36 @@ internal fun BaseModelSettings(
                     )
                 }
             }
+        }
+        HairlineDivider()
+        val vulkanEnabled = vulkanOptionEnabled(state.vulkanBuilt, state.vulkanAvailable)
+        SettingsRow {
+            Text("BACKEND", color = colors.muted, fontSize = 13.sp)
+            Spacer(Modifier.weight(1f))
+            CompactAction(
+                label = "CPU",
+                enabled = !state.busy,
+                inverse = state.backend == InferenceBackend.CPU,
+                onClick = { onSelectBackend(InferenceBackend.CPU) },
+            )
+            CompactAction(
+                label = "Vulkan (Beta)",
+                enabled = !state.busy && vulkanEnabled,
+                inverse = state.backend == InferenceBackend.VULKAN,
+                onClick = { onSelectBackend(InferenceBackend.VULKAN) },
+            )
+        }
+        val backendCaption = if (vulkanEnabled) state.vulkanDeviceName else "不可用"
+        if (backendCaption.isNotBlank()) {
+            Text(
+                text = backendCaption,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                color = colors.muted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         HairlineDivider()
         SettingsRow(onClick = onBrowseModels) {

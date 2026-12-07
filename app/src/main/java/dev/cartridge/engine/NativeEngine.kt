@@ -105,4 +105,22 @@ object NativeEngine {
     /** Milliseconds from prefill start to the first sampled token. -1 if none yet. */
     @JvmStatic
     external fun lastTtftMillis(): Long
+
+    /** True when this APK was built with CARTRIDGE_HAS_VULKAN. */
+    @JvmStatic
+    external fun hasVulkan(): Boolean
+
+    /** 0 is CPU, 1 is Vulkan. Takes effect on the next [loadBaseModel]. */
+    @JvmStatic
+    external fun setInferenceBackend(backend: Int)
+
+    @JvmStatic
+    external fun vulkanDeviceInfo(): VulkanDeviceInfo
 }
+
+/** JNI constructs this from the ggml Vulkan device. [available] is false when the backend or GPU is missing. */
+class VulkanDeviceInfo(
+    @JvmField val available: Boolean,
+    @JvmField val name: String,
+    @JvmField val memory: String,
+)

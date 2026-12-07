@@ -52,6 +52,64 @@ set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
 set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
 
+# Vulkan is optional. A CPU-only tree never passes CARTRIDGE_ENABLE_VULKAN=ON.
+# dd3417bd builds vulkan-shaders-gen with a host toolchain when cross-compiling
+# (GGML_VULKAN_SHADERS_GEN_TOOLCHAIN). The NDK sysroot has vulkan.h and
+# libvulkan.so, while vulkan.hpp / glslc / SPIRV-Headers come from the SDK.
+option(CARTRIDGE_ENABLE_VULKAN "Compile the ggml Vulkan backend into Cartridge" OFF)
+set(CARTRIDGE_VULKAN_HEADERS "" CACHE PATH "Directory that contains vulkan/vulkan.hpp")
+set(CARTRIDGE_GLSLC "" CACHE FILEPATH "Host glslc executable")
+set(CARTRIDGE_VULKAN_LIBRARY "" CACHE FILEPATH "Android libvulkan.so")
+set(CARTRIDGE_VULKAN_SDK "" CACHE PATH "Vulkan SDK prefix")
+set(CARTRIDGE_HOST_C "" CACHE FILEPATH "Host C compiler for vulkan-shaders-gen")
+set(CARTRIDGE_HOST_CXX "" CACHE FILEPATH "Host C++ compiler for vulkan-shaders-gen")
+
+if(CARTRIDGE_ENABLE_VULKAN)
+    if(NOT EXISTS "${CARTRIDGE_VULKAN_HEADERS}/vulkan/vulkan.hpp")
+        message(FATAL_ERROR
+            "CARTRIDGE_ENABLE_VULKAN=ON but vulkan.hpp is missing at ${CARTRIDGE_VULKAN_HEADERS}")
+    endif()
+    if(NOT EXISTS "${CARTRIDGE_GLSLC}")
+        message(FATAL_ERROR "CARTRIDGE_ENABLE_VULKAN=ON but glslc was not found: ${CARTRIDGE_GLSLC}")
+    endif()
+    if(NOT EXISTS "${CARTRIDGE_VULKAN_LIBRARY}")
+        message(FATAL_ERROR
+            "CARTRIDGE_ENABLE_VULKAN=ON but libvulkan.so was not found: ${CARTRIDGE_VULKAN_LIBRARY}")
+    endif()
+    set(Vulkan_INCLUDE_DIR "${CARTRIDGE_VULKAN_HEADERS}" CACHE PATH "" FORCE)
+    set(Vulkan_LIBRARY "${CARTRIDGE_VULKAN_LIBRARY}" CACHE FILEPATH "" FORCE)
+    set(Vulkan_GLSLC_EXECUTABLE "${CARTRIDGE_GLSLC}" CACHE FILEPATH "" FORCE)
+    if(CARTRIDGE_VULKAN_SDK)
+        list(APPEND CMAKE_PREFIX_PATH "${CARTRIDGE_VULKAN_SDK}")
+    endif()
+    if(CMAKE_CROSSCOMPILING)
+        if(NOT EXISTS "${CARTRIDGE_HOST_C}" OR NOT EXISTS "${CARTRIDGE_HOST_CXX}")
+            message(FATAL_ERROR
+                "CARTRIDGE_ENABLE_VULKAN=ON needs a host compiler so vulkan-shaders-gen is not built with the NDK target.")
+        endif()
+        set(_cartridge_host_toolchain "${CMAKE_BINARY_DIR}/cartridge-host-toolchain.cmake")
+        file(WRITE "${_cartridge_host_toolchain}"
+"set(CMAKE_SYSTEM_NAME ${CMAKE_HOST_SYSTEM_NAME})
+set(CMAKE_C_COMPILER \"${CARTRIDGE_HOST_C}\")
+set(CMAKE_CXX_COMPILER \"${CARTRIDGE_HOST_CXX}\")
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE NEVER)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+")
+        set(GGML_VULKAN_SHADERS_GEN_TOOLCHAIN "${_cartridge_host_toolchain}" CACHE FILEPATH "" FORCE)
+        message(STATUS "Cartridge vulkan-shaders-gen toolchain: ${GGML_VULKAN_SHADERS_GEN_TOOLCHAIN}")
+    endif()
+    set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+    message(STATUS "Cartridge Vulkan backend: ON")
+    message(STATUS "Cartridge Vulkan headers: ${CARTRIDGE_VULKAN_HEADERS}")
+    message(STATUS "Cartridge Vulkan glslc: ${CARTRIDGE_GLSLC}")
+    message(STATUS "Cartridge Vulkan library: ${CARTRIDGE_VULKAN_LIBRARY}")
+else()
+    set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
+    message(STATUS "Cartridge Vulkan backend: OFF")
+endif()
+
 # Android 15+ devices may use 16 KB pages. Apply this to llama/ggml too.
 add_link_options(-Wl,-z,max-page-size=16384)
 
@@ -75,6 +133,13 @@ target_link_libraries(cartridge PRIVATE
     ggml-base
     android
     log)
+
+if(CARTRIDGE_ENABLE_VULKAN)
+    target_link_libraries(cartridge PRIVATE ggml-vulkan)
+    target_compile_definitions(cartridge PRIVATE CARTRIDGE_HAS_VULKAN=1)
+else()
+    target_compile_definitions(cartridge PRIVATE CARTRIDGE_HAS_VULKAN=0)
+endif()
 
 target_compile_options(cartridge PRIVATE
     -Wall
