@@ -38,9 +38,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import dev.cartridge.ui.ReplyPiece
+import dev.cartridge.ui.formatReply
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.cartridge.displayName
@@ -151,12 +154,7 @@ private fun MessageRow(message: ChatMessage, liveStatus: String?) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             message.imagePath?.let { path -> ChatImage(path, Modifier.heightIn(max = 220.dp).clip(Photo)) }
             when {
-                message.text.isNotEmpty() -> Text(
-                    text = message.text,
-                    color = colors.ink,
-                    fontSize = 15.sp,
-                    lineHeight = 24.sp,
-                )
+                message.text.isNotEmpty() -> AssistantText(message.text)
                 liveStatus != null -> BreathingStatus(liveStatus)
             }
             if (message.sources.isNotEmpty()) SourceRow(message.sources)
@@ -178,6 +176,38 @@ private fun MessageRow(message: ChatMessage, liveStatus: String?) {
                 fontSize = 15.sp,
                 lineHeight = 22.sp,
             )
+        }
+    }
+}
+
+@Composable
+private fun AssistantText(text: String) {
+    val colors = cartridgeColors()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        formatReply(text).forEach { piece ->
+            when (piece) {
+                is ReplyPiece.Formula -> Text(
+                    text = piece.text,
+                    color = colors.ink,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 15.sp,
+                    lineHeight = 24.sp,
+                )
+                is ReplyPiece.Prose -> Text(
+                    text = buildAnnotatedString {
+                        piece.spans.forEach { span ->
+                            val style = SpanStyle(
+                                color = colors.ink,
+                                fontWeight = if (span.bold) FontWeight.Medium else FontWeight.Normal,
+                                fontFamily = if (span.code) FontFamily.Monospace else FontFamily.Default,
+                            )
+                            withStyle(style) { append(span.text) }
+                        }
+                    },
+                    fontSize = 15.sp,
+                    lineHeight = 24.sp,
+                )
+            }
         }
     }
 }
