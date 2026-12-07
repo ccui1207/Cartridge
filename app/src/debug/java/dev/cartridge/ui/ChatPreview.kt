@@ -17,7 +17,8 @@ private fun ChatPreview() {
                 ChatMessage("user", "用 JSON 列出两座城市"),
                 ChatMessage("assistant", "{ \"cities\": [\"杭州\", \"京都\"] }"),
             ),
-            telemetry = Telemetry("JSON", 18, 22.4f, 2310f),
+            telemetry = Telemetry("JSON", 18, 42, 22.4f, 2310f),
+            nThreads = 4,
         ),
         onPickModel = {},
         onImportCartridge = {},
@@ -36,5 +37,9 @@ private fun ChatPreview() {
         onDeleteConversation = {},
         onToggleSearch = { false },
         onSaveSearch = { _, _, _ -> },
+        onSelectThreads = {},
+        onDownloadCatalog = {},
+        onCancelCatalog = {},
+        onMountCatalog = {},
     )
 }

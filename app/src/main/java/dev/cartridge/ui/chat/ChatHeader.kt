@@ -77,6 +77,7 @@ internal fun TitleBar(onMenu: () -> Unit, onSettings: () -> Unit) {
 internal fun TelemetryBar(telemetry: Telemetry, modifier: Modifier) {
     val colors = cartridgeColors()
     val elapsed = if (telemetry.switchMs < 0) "—" else telemetry.switchMs.toString()
+    val ttft = if (telemetry.ttftMs < 0) "—" else telemetry.ttftMs.toString()
     val speed = if (telemetry.tokensPerSecond <= 0f) {
         "—"
     } else {
@@ -85,6 +86,7 @@ internal fun TelemetryBar(telemetry: Telemetry, modifier: Modifier) {
     val memory = if (telemetry.memoryMb < 0f) "—" else String.format(Locale.US, "%.0f", telemetry.memoryMb)
     val line = buildAnnotatedString {
         withStyle(SpanStyle(color = colors.ink)) { append(telemetry.cartridgeName) }
+        metric(colors, ttft, "ttft")
         metric(colors, elapsed, "ms")
         metric(colors, speed, "tok/s")
         metric(colors, memory, "MB")

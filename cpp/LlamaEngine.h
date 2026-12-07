@@ -86,18 +86,31 @@ public:
     // Marker that mtmd_tokenize replaces with the image chunk.
     std::string mediaMarker() const;
 
-    // Stateless completion: the KV cache is cleared, then `prompt` is prefilled.
+    // Same-session text turns reuse the KV cache. The prompt is tokenized and only
+    // the suffix after the common prefix is prefilled. The cache is cleared when
+    // the session changes, a cartridge is mounted, the turn has an image, or
+    // cancel() interrupted the previous run.
     // `on_token` receives UTF-8 pieces and returns false to stop.
     // `sampling` applies to this call; the sampler chain is rebuilt only when it changes.
     // A non-empty image_path requires a loaded mmproj. The prompt should contain
     // mediaMarker(); otherwise the marker is inserted at the start.
     // on_encoding_image runs once, before the image is decoded, with the mutex released.
+    // session_id < 0 always prefills from scratch. system_prompt is the cartridge
+    // prefix that a context-window trim must keep.
     void generateStream(
         const std::string& prompt,
         const SamplingParams& sampling,
         const TokenCallback& on_token,
+        int64_t session_id,
+        const std::string& system_prompt,
         const std::string& image_path = {},
         const std::function<void()>& on_encoding_image = {});
+
+    // Rebuild llama_context with a new thread count. The mmap'd base model stays.
+    // Choices are 2, 4, 6 and 8. A change during generation is applied when the
+    // current run releases the engine lock.
+    void setThreads(int32_t count);
+    int32_t threadCount() const;
 
     // Cooperative cancel. Safe to call from any thread, including the token callback.
     void cancel();
@@ -110,6 +123,7 @@ public:
 
     // Lock-free; safe to poll from the UI thread during generation.
     int64_t lastSwitchMillis() const;
+    int64_t lastTtftMillis() const;
     float tokensPerSecond() const;
     float nativeMemoryMb() const;
 
@@ -129,8 +143,13 @@ private:
 
     void releaseAllLocked();
     void releaseLocked();
+    void freeContextLocked();
+    void createContextLocked(int32_t threads);
+    void rebuildContextLocked(int32_t threads);
     void clearAdaptersLocked();
+    void invalidateCacheLocked();
     void clearKvLocked();
+    int32_t systemKeepLocked(const std::string& system, const std::vector<llama_token>& prompt) const;
     void evictOverflowLocked();
     void rebuildSamplerLocked();
     void decodeLocked(const llama_token* tokens, int32_t n_tokens, llama_pos pos0);
@@ -162,6 +181,16 @@ private:
     std::list<LoraSlot> lru_;
     std::unordered_map<std::string, std::list<LoraSlot>::iterator> lru_index_;
 
+    int32_t n_threads_ = 0;
+    bool threads_explicit_ = false;
+    bool threads_pending_ = false;
+    bool cache_valid_ = false;
+    int64_t active_session_id_ = -1;
+    int32_t n_keep_ = 0;
+    std::vector<llama_token> cached_tokens_;
+
     std::atomic<int64_t> last_switch_ms_{0};
+    std::atomic<int64_t> last_ttft_ms_{-1};
     std::atomic<float> tokens_per_sec_{0.0f};
+    std::atomic<bool> cache_dirty_{false};
 };

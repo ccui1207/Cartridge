@@ -86,6 +86,15 @@ internal class SessionPreferences(context: Context) {
 
     fun readSearxngUrl(): String = preferences.getString("searxng_url", "").orEmpty()
 
+    fun readThreads(): Int? {
+        if (!preferences.contains("n_threads")) return null
+        return preferences.getInt("n_threads", 4)
+    }
+
+    fun saveThreads(count: Int) {
+        preferences.edit().putInt("n_threads", count).apply()
+    }
+
     fun saveSearch(provider: String, tavilyKey: String, searxngUrl: String) {
         preferences.edit()
             .putString("search_provider", provider)

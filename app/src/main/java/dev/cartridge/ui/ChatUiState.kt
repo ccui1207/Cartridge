@@ -1,6 +1,7 @@
 package dev.cartridge.ui
 
 import dev.cartridge.cartridge.InstalledCartridge
+import dev.cartridge.data.DownloadStatus
 import dev.cartridge.search.SourceLink
 
 const val StatusSearching = "正在联网搜索…"
@@ -19,6 +20,7 @@ data class ChatMessage(
 data class Telemetry(
     val cartridgeName: String = "Base",
     val switchMs: Long = -1,
+    val ttftMs: Long = -1,
     val tokensPerSecond: Float = 0f,
     val memoryMb: Float = -1f,
 )
@@ -53,5 +55,8 @@ data class ChatUiState(
     val sessionId: Long? = null,
     val conversations: List<ConversationListItem> = emptyList(),
     val hint: String = "",
+    val nThreads: Int = 4,
+    val downloads: Map<String, DownloadStatus> = emptyMap(),
+    val catalogReady: Set<String> = emptySet(),
     val telemetry: Telemetry = Telemetry(),
 )

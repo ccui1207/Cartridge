@@ -68,6 +68,10 @@ class MainActivity : ComponentActivity() {
                 onDeleteConversation = viewModel::deleteConversation,
                 onToggleSearch = viewModel::toggleWebSearch,
                 onSaveSearch = viewModel::saveSearch,
+                onSelectThreads = viewModel::setThreads,
+                onDownloadCatalog = viewModel::downloadCatalog,
+                onCancelCatalog = viewModel::cancelCatalog,
+                onMountCatalog = viewModel::mountCatalog,
             )
         }
     }

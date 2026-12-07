@@ -54,6 +54,10 @@ fun ChatScreen(
     onDeleteConversation: (Long) -> Unit,
     onToggleSearch: () -> Boolean,
     onSaveSearch: (String, String, String) -> Unit,
+    onSelectThreads: (Int) -> Unit,
+    onDownloadCatalog: (String) -> Unit,
+    onCancelCatalog: (String) -> Unit,
+    onMountCatalog: (String) -> Unit,
 ) {
     CartridgeTheme {
         val colors = cartridgeColors()
@@ -154,6 +158,10 @@ fun ChatScreen(
                     onUnloadMmproj = onUnloadMmproj,
                     onStartRename = { renameId = it },
                     onSaveSearch = onSaveSearch,
+                    onSelectThreads = onSelectThreads,
+                    onDownloadCatalog = onDownloadCatalog,
+                    onCancelCatalog = onCancelCatalog,
+                    onMountCatalog = onMountCatalog,
                 )
             }
             if (renameId != null) {

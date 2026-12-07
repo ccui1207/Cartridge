@@ -42,6 +42,8 @@ object NativeEngine {
         temperature: Float,
         topP: Float,
         maxTokens: Int,
+        sessionId: Long,
+        systemPrompt: String,
         callback: TokenCallback,
     )
 
@@ -69,6 +71,8 @@ object NativeEngine {
         temperature: Float,
         topP: Float,
         maxTokens: Int,
+        sessionId: Long,
+        systemPrompt: String,
         imagePath: String,
         callback: MediaCallback,
     )
@@ -90,4 +94,15 @@ object NativeEngine {
 
     @JvmStatic
     external fun nativeMemoryMb(): Float
+
+    /** Rebuilds the context when a base model is loaded. The mmap stays in place. */
+    @JvmStatic
+    external fun setThreads(count: Int)
+
+    @JvmStatic
+    external fun threadCount(): Int
+
+    /** Milliseconds from prefill start to the first sampled token. -1 if none yet. */
+    @JvmStatic
+    external fun lastTtftMillis(): Long
 }

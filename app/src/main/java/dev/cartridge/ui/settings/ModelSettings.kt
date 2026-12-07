@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.cartridge.displayName
+import dev.cartridge.engine.ThreadChoices
 import dev.cartridge.ui.ChatUiState
 import dev.cartridge.ui.theme.cartridgeColors
 import kotlinx.coroutines.delay
@@ -45,7 +47,12 @@ import kotlinx.coroutines.delay
 private val UnloadInk = Color(0xFFC45C5C)
 
 @Composable
-internal fun BaseModelSettings(state: ChatUiState, onPickModel: () -> Unit) {
+internal fun BaseModelSettings(
+    state: ChatUiState,
+    onPickModel: () -> Unit,
+    onSelectThreads: (Int) -> Unit,
+    onBrowseModels: () -> Unit,
+) {
     val colors = cartridgeColors()
     val context = LocalContext.current
     var copied by remember(state.modelSha256) { mutableStateOf(false) }
@@ -104,6 +111,25 @@ internal fun BaseModelSettings(state: ChatUiState, onPickModel: () -> Unit) {
                 }
             }
         }
+        HairlineDivider()
+        SettingsRow {
+            Text("线程", color = colors.muted, fontSize = 13.sp)
+            Spacer(Modifier.weight(1f))
+            Row {
+                for (choice in ThreadChoices) {
+                    CompactAction(
+                        label = choice.toString(),
+                        enabled = !state.busy,
+                        inverse = state.nThreads == choice,
+                        onClick = { onSelectThreads(choice) },
+                    )
+                }
+            }
+        }
+        HairlineDivider()
+        SettingsRow(onClick = onBrowseModels) {
+            Text("浏览推荐模型…", color = colors.ink, fontSize = 14.sp)
+        }
     }
 }
 
@@ -134,6 +160,7 @@ internal fun CartridgeSettings(
     state: ChatUiState,
     onImportCartridge: () -> Unit,
     onStartRename: (String) -> Unit,
+    onBrowseCartridges: () -> Unit,
 ) {
     val colors = cartridgeColors()
     SettingsGroup("CARTRIDGES") {
@@ -178,6 +205,10 @@ internal fun CartridgeSettings(
                     Icon(Icons.Filled.Edit, contentDescription = "重命名", tint = colors.muted, modifier = Modifier.size(16.dp))
                 }
             }
+        }
+        HairlineDivider()
+        SettingsRow(onClick = onBrowseCartridges) {
+            Text("获取示例卡带…", color = colors.ink, fontSize = 14.sp)
         }
     }
 }

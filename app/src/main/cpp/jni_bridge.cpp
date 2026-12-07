@@ -193,6 +193,8 @@ Java_dev_cartridge_engine_NativeEngine_generateStream(
     jfloat temperature,
     jfloat top_p,
     jint max_tokens,
+    jlong session_id,
+    jstring system_prompt,
     jobject callback) {
     try {
         if (!callback) {
@@ -211,9 +213,13 @@ Java_dev_cartridge_engine_NativeEngine_generateStream(
         sampling.top_k = 40;
         sampling.max_tokens = static_cast<int32_t>(max_tokens);
         const std::string text = fromJstring(env, prompt);
-        LlamaEngine::instance().generateStream(text, sampling, [&](const std::string& piece) {
-            return emitToken(env, callback, method, piece);
-        });
+        const std::string system = fromJstring(env, system_prompt);
+        LlamaEngine::instance().generateStream(
+            text,
+            sampling,
+            [&](const std::string& piece) { return emitToken(env, callback, method, piece); },
+            static_cast<int64_t>(session_id),
+            system);
     } catch (const std::exception& ex) {
         if (!env->ExceptionCheck()) {
             logError("generateStream", ex);
@@ -265,6 +271,8 @@ Java_dev_cartridge_engine_NativeEngine_generateStreamWithImage(
     jfloat temperature,
     jfloat top_p,
     jint max_tokens,
+    jlong session_id,
+    jstring system_prompt,
     jstring image_path,
     jobject callback) {
     try {
@@ -285,11 +293,14 @@ Java_dev_cartridge_engine_NativeEngine_generateStreamWithImage(
         sampling.top_k = 40;
         sampling.max_tokens = static_cast<int32_t>(max_tokens);
         const std::string text = fromJstring(env, prompt);
+        const std::string system = fromJstring(env, system_prompt);
         const std::string image = fromJstring(env, image_path);
         LlamaEngine::instance().generateStream(
             text,
             sampling,
             [&](const std::string& piece) { return emitToken(env, callback, token, piece); },
+            static_cast<int64_t>(session_id),
+            system,
             image,
             [&]() {
                 env->CallVoidMethod(callback, encoding);
@@ -341,4 +352,24 @@ Java_dev_cartridge_engine_NativeEngine_tokensPerSecond(JNIEnv*, jclass) {
 extern "C" JNIEXPORT jfloat JNICALL
 Java_dev_cartridge_engine_NativeEngine_nativeMemoryMb(JNIEnv*, jclass) {
     return LlamaEngine::instance().nativeMemoryMb();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_setThreads(JNIEnv* env, jclass, jint count) {
+    try {
+        LlamaEngine::instance().setThreads(static_cast<int32_t>(count));
+    } catch (const std::exception& ex) {
+        logError("setThreads", ex);
+        throwJava(env, ex.what());
+    }
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_cartridge_engine_NativeEngine_threadCount(JNIEnv*, jclass) {
+    return static_cast<jint>(LlamaEngine::instance().threadCount());
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_cartridge_engine_NativeEngine_lastTtftMillis(JNIEnv*, jclass) {
+    return static_cast<jlong>(LlamaEngine::instance().lastTtftMillis());
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +32,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.cartridge.data.CatalogRepository
 import dev.cartridge.ui.ChatUiState
 import dev.cartridge.ui.theme.cartridgeColors
 
@@ -52,8 +58,18 @@ internal fun SettingsSheet(
     onUnloadMmproj: () -> Unit,
     onStartRename: (String) -> Unit,
     onSaveSearch: (String, String, String) -> Unit,
+    onSelectThreads: (Int) -> Unit,
+    onDownloadCatalog: (String) -> Unit,
+    onCancelCatalog: (String) -> Unit,
+    onMountCatalog: (String) -> Unit,
 ) {
     val colors = cartridgeColors()
+    var hub by rememberSaveable { mutableStateOf<String?>(null) }
+    val title = when (hub) {
+        "models" -> "推荐模型"
+        "cartridges" -> "示例卡带"
+        else -> "Settings"
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -77,8 +93,19 @@ internal fun SettingsSheet(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (hub != null) {
+                    Text(
+                        "返回",
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { hub = null }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        color = colors.muted,
+                        fontSize = 14.sp,
+                    )
+                }
                 Text(
-                    "Settings",
+                    title,
                     modifier = Modifier.weight(1f),
                     color = colors.ink,
                     fontSize = 17.sp,
@@ -99,10 +126,24 @@ internal fun SettingsSheet(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                item { BaseModelSettings(state, onPickModel) }
-                item { VisionSettings(state, onPickMmproj, onUnloadMmproj) }
-                item { CartridgeSettings(state, onImportCartridge, onStartRename) }
-                item { SearchSettings(state, onSaveSearch) }
+                if (hub == null) {
+                    item { BaseModelSettings(state, onPickModel, onSelectThreads) { hub = "models" } }
+                    item { VisionSettings(state, onPickMmproj, onUnloadMmproj) }
+                    item { CartridgeSettings(state, onImportCartridge, onStartRename) { hub = "cartridges" } }
+                    item { SearchSettings(state, onSaveSearch) }
+                } else {
+                    val entries = if (hub == "models") CatalogRepository.catalog.models else CatalogRepository.catalog.cartridges
+                    items(entries.size, key = { entries[it].id }) { index ->
+                        val entry = entries[index]
+                        CatalogCard(
+                            entry = entry,
+                            state = state,
+                            onDownload = { onDownloadCatalog(entry.id) },
+                            onCancel = { onCancelCatalog(entry.id) },
+                            onMount = { onMountCatalog(entry.id) },
+                        )
+                    }
+                }
             }
         }
     }

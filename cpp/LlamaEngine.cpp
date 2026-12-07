@@ -3,6 +3,9 @@
 #include "mtmd.h"
 #include "mtmd-helper.h"
 
+#include <android/log.h>
+
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -22,15 +25,65 @@ struct GenerationCancelled : std::exception {
     const char* what() const noexcept override { return "cancelled"; }
 };
 
-int32_t defaultThreadCount() {
+constexpr int32_t kContextReserve = 256;
+constexpr int32_t kThreadChoices[] = {2, 4, 6, 8};
+
+int32_t snapThreadCount(int32_t requested) {
+    int32_t best = kThreadChoices[0];
+    int32_t best_distance = requested > best ? requested - best : best - requested;
+    for (int32_t choice : kThreadChoices) {
+        const int32_t distance = requested > choice ? requested - choice : choice - requested;
+        if (distance < best_distance) {
+            best = choice;
+            best_distance = distance;
+        }
+    }
+    return best;
+}
+
+int32_t autoThreadCount() {
     const unsigned cores = std::thread::hardware_concurrency();
-    if (cores == 0) {
-        return 4;
+    const int32_t guess = cores == 0 ? 4 : std::min(6, std::max(2, static_cast<int32_t>(cores / 2)));
+    return snapThreadCount(guess);
+}
+
+int32_t commonPrefixLength(const std::vector<llama_token>& cached, const std::vector<llama_token>& prompt) {
+    const size_t limit = std::min(cached.size(), prompt.size());
+    size_t index = 0;
+    while (index < limit && cached[index] == prompt[index]) {
+        ++index;
     }
-    if (cores > 6) {
-        return 6;
+    return static_cast<int32_t>(index);
+}
+
+int32_t windowDiscard(int32_t prompt_length, int32_t n_keep, int32_t n_ctx, int32_t reserve) {
+    if (n_keep < 0) {
+        n_keep = 0;
     }
-    return static_cast<int32_t>(cores);
+    if (n_keep > prompt_length) {
+        n_keep = prompt_length;
+    }
+    int32_t limit = n_ctx - reserve;
+    if (limit < 1) {
+        limit = 1;
+    }
+    if (prompt_length <= limit) {
+        return 0;
+    }
+    const int32_t overflow = prompt_length - limit;
+    const int32_t max_discard = prompt_length - n_keep - 1;
+    if (max_discard <= 0) {
+        return -1;
+    }
+    return overflow < max_discard ? overflow : max_discard;
+}
+
+int32_t reuseAfterWindow(int32_t prefix_length, int32_t n_keep, int32_t n_discard) {
+    if (n_discard <= 0 || prefix_length <= n_keep) {
+        return prefix_length;
+    }
+    const int32_t overlap = std::min(n_discard, prefix_length - n_keep);
+    return prefix_length - overlap;
 }
 
 std::string readFileLimited(const std::string& path, size_t limit) {
@@ -103,6 +156,41 @@ void validateSampling(const SamplingParams& p) {
     }
 }
 
+std::string renderChat(const llama_model* model, const std::vector<ChatTurn>& turns) {
+    if (!model) {
+        throw std::runtime_error("base model is not loaded");
+    }
+    if (turns.empty()) {
+        throw std::runtime_error("chat is empty");
+    }
+    const char* tmpl = llama_model_chat_template(model, nullptr);
+    if (!tmpl) {
+        throw std::runtime_error("base model has no built-in chat template");
+    }
+
+    std::vector<llama_chat_message> messages;
+    messages.reserve(turns.size());
+    size_t total = 0;
+    for (const ChatTurn& turn : turns) {
+        messages.push_back({turn.role.c_str(), turn.content.c_str()});
+        total += turn.role.size() + turn.content.size();
+    }
+
+    std::string buffer(total * 2 + 256, '\0');
+    int32_t written = llama_chat_apply_template(
+        tmpl, messages.data(), messages.size(), true, buffer.data(), static_cast<int32_t>(buffer.size()));
+    if (written > static_cast<int32_t>(buffer.size())) {
+        buffer.resize(static_cast<size_t>(written));
+        written = llama_chat_apply_template(
+            tmpl, messages.data(), messages.size(), true, buffer.data(), static_cast<int32_t>(buffer.size()));
+    }
+    if (written < 0) {
+        throw std::runtime_error("chat template is not supported by llama_chat_apply_template");
+    }
+    buffer.resize(static_cast<size_t>(written));
+    return buffer;
+}
+
 }  // namespace
 
 LlamaEngine& LlamaEngine::instance() {
@@ -145,32 +233,14 @@ void LlamaEngine::loadBaseModel(const std::string& path) {
             throw std::runtime_error("failed to mmap base model: " + path);
         }
 
-        const int32_t threads = defaultThreadCount();
-        llama_context_params context_params = llama_context_default_params();
-        context_params.n_ctx = kContextTokens;
-        context_params.n_batch = kBatchTokens;
-        context_params.n_ubatch = kBatchTokens;
-        context_params.n_threads = threads;
-        context_params.n_threads_batch = threads;
-
-        ctx_ = llama_init_from_model(model_, context_params);
-        if (!ctx_) {
-            throw std::runtime_error("failed to create llama_context");
-        }
-
         vocab_ = llama_model_get_vocab(model_);
         if (!vocab_) {
             throw std::runtime_error("base model has no vocabulary");
         }
 
-        batch_ = llama_batch_ext_init(ctx_);
-        if (!batch_) {
-            throw std::runtime_error("failed to create llama_batch_ext");
-        }
-
-        llama_set_abort_callback(ctx_, &LlamaEngine::abortCallback, &cancel_);
+        const int32_t threads = threads_explicit_ ? n_threads_ : autoThreadCount();
+        createContextLocked(threads);
         model_path_ = path;
-        rebuildSamplerLocked();
         ++epoch_;
     } catch (...) {
         releaseLocked();
@@ -268,39 +338,7 @@ void LlamaEngine::unloadLora(const std::string& lora_path) {
 
 std::string LlamaEngine::applyChatTemplate(const std::vector<ChatTurn>& turns) const {
     std::lock_guard<std::mutex> lock(mu_);
-    if (!model_) {
-        throw std::runtime_error("base model is not loaded");
-    }
-    if (turns.empty()) {
-        throw std::runtime_error("chat is empty");
-    }
-
-    const char* tmpl = llama_model_chat_template(model_, nullptr);
-    if (!tmpl) {
-        throw std::runtime_error("base model has no built-in chat template");
-    }
-
-    std::vector<llama_chat_message> messages;
-    messages.reserve(turns.size());
-    size_t total = 0;
-    for (const ChatTurn& turn : turns) {
-        messages.push_back({turn.role.c_str(), turn.content.c_str()});
-        total += turn.role.size() + turn.content.size();
-    }
-
-    std::string buffer(total * 2 + 256, '\0');
-    int32_t written = llama_chat_apply_template(
-        tmpl, messages.data(), messages.size(), true, buffer.data(), static_cast<int32_t>(buffer.size()));
-    if (written > static_cast<int32_t>(buffer.size())) {
-        buffer.resize(static_cast<size_t>(written));
-        written = llama_chat_apply_template(
-            tmpl, messages.data(), messages.size(), true, buffer.data(), static_cast<int32_t>(buffer.size()));
-    }
-    if (written < 0) {
-        throw std::runtime_error("chat template is not supported by llama_chat_apply_template");
-    }
-    buffer.resize(static_cast<size_t>(written));
-    return buffer;
+    return renderChat(model_, turns);
 }
 
 void LlamaEngine::loadMmproj(const std::string& path) {
@@ -321,7 +359,7 @@ void LlamaEngine::loadMmproj(const std::string& path) {
     freeVisionLocked();
     mtmd_context_params params = mtmd_context_params_default();
     params.use_gpu = false;
-    params.n_threads = defaultThreadCount();
+    params.n_threads = n_threads_ > 0 ? n_threads_ : autoThreadCount();
     params.warmup = false;
     params.print_timings = false;
     vision_ = mtmd_init_from_file(path.c_str(), model_, params);
@@ -364,6 +402,8 @@ void LlamaEngine::generateStream(
     const std::string& prompt,
     const SamplingParams& sampling,
     const TokenCallback& on_token,
+    int64_t session_id,
+    const std::string& system_prompt,
     const std::string& image_path,
     const std::function<void()>& on_encoding_image) {
     validateSampling(sampling);
@@ -396,17 +436,33 @@ void LlamaEngine::generateStream(
             lock.lock();
         }
         if (epoch_ == epoch) {
+            if (threads_pending_ && model_) {
+                threads_pending_ = false;
+                rebuildContextLocked(n_threads_);
+            }
             generating_ = false;
         }
     };
 
     try {
-        clearKvLocked();
         llama_sampler_reset(sampler_);
 
+        const bool image = !image_path.empty();
+        const bool reset = image || session_id < 0 || !cache_valid_ ||
+                           cache_dirty_.load(std::memory_order_relaxed) ||
+                           session_id != active_session_id_;
+        if (reset) {
+            clearKvLocked();
+        }
+
         const int32_t n_ctx = static_cast<int32_t>(llama_n_ctx(ctx_));
+        const auto ttft_started = std::chrono::steady_clock::now();
+        last_ttft_ms_.store(-1, std::memory_order_relaxed);
         llama_pos n_past = 0;
-        if (!image_path.empty()) {
+        int32_t n_match = 0;
+        int32_t n_discard = 0;
+        int32_t n_keep = 0;
+        if (image) {
             if (on_encoding_image) {
                 lock.unlock();
                 try {
@@ -422,11 +478,69 @@ void LlamaEngine::generateStream(
             }
             n_past = prefillImageLocked(prompt, image_path);
         } else {
-            const std::vector<llama_token> prompt_tokens = tokenizeLocked(prompt);
+            std::vector<llama_token> prompt_tokens = tokenizeLocked(prompt);
+            if (!reset) {
+                n_match = commonPrefixLength(cached_tokens_, prompt_tokens);
+                if (n_match < static_cast<int32_t>(cached_tokens_.size())) {
+                    llama_memory_t memory = llama_get_memory(ctx_);
+                    if (!memory || !llama_memory_seq_rm(memory, 0, n_match, -1)) {
+                        clearKvLocked();
+                        n_match = 0;
+                    } else {
+                        cached_tokens_.resize(static_cast<size_t>(n_match));
+                    }
+                }
+            }
+
+            n_keep = systemKeepLocked(system_prompt, prompt_tokens);
+            n_discard = windowDiscard(
+                static_cast<int32_t>(prompt_tokens.size()), n_keep, n_ctx, kContextReserve);
+            if (n_discard < 0) {
+                throw std::runtime_error("prompt exceeds context length");
+            }
+            if (n_discard > 0) {
+                if (n_match > 0) {
+                    llama_memory_t memory = llama_get_memory(ctx_);
+                    const llama_pos remove_end = n_keep + n_discard;
+                    if (!memory || !llama_memory_seq_rm(memory, 0, n_keep, remove_end)) {
+                        clearKvLocked();
+                        n_match = 0;
+                    } else {
+                        llama_memory_seq_add(memory, 0, remove_end, -1, -n_discard);
+                        if (n_match > n_keep) {
+                            const int32_t end = std::min(n_match, n_keep + n_discard);
+                            cached_tokens_.erase(
+                                cached_tokens_.begin() + n_keep,
+                                cached_tokens_.begin() + end);
+                            n_match = reuseAfterWindow(n_match, n_keep, n_discard);
+                        }
+                    }
+                }
+                prompt_tokens.erase(
+                    prompt_tokens.begin() + n_keep,
+                    prompt_tokens.begin() + n_keep + n_discard);
+            }
+            if (n_match > static_cast<int32_t>(prompt_tokens.size())) {
+                n_match = static_cast<int32_t>(prompt_tokens.size());
+            }
             if (static_cast<int32_t>(prompt_tokens.size()) >= n_ctx) {
                 throw std::runtime_error("prompt exceeds context length");
             }
-            decodeLocked(prompt_tokens.data(), static_cast<int32_t>(prompt_tokens.size()), 0);
+
+            const int32_t n_eval = static_cast<int32_t>(prompt_tokens.size()) - n_match;
+            if (n_eval > 0) {
+                decodeLocked(prompt_tokens.data() + n_match, n_eval, n_match);
+            } else if (!prompt_tokens.empty()) {
+                llama_memory_t memory = llama_get_memory(ctx_);
+                const llama_pos last = static_cast<llama_pos>(prompt_tokens.size() - 1);
+                if (!memory || !llama_memory_seq_rm(memory, 0, last, -1)) {
+                    clearKvLocked();
+                    decodeLocked(prompt_tokens.data(), static_cast<int32_t>(prompt_tokens.size()), 0);
+                } else {
+                    decodeLocked(&prompt_tokens.back(), 1, last);
+                }
+            }
+            cached_tokens_ = prompt_tokens;
             n_past = static_cast<llama_pos>(prompt_tokens.size());
         }
         if (n_past < 0 || static_cast<int32_t>(n_past) >= n_ctx) {
@@ -434,6 +548,7 @@ void LlamaEngine::generateStream(
         }
 
         const auto started = std::chrono::steady_clock::now();
+        bool ttft_logged = false;
         int32_t generated = 0;
         bool stopped = false;
         std::string pending;
@@ -470,10 +585,24 @@ void LlamaEngine::generateStream(
 
             pending += pieceOfLocked(token);
             ++generated;
-            const double seconds = std::chrono::duration<double>(
-                std::chrono::steady_clock::now() - started).count();
+            const auto now = std::chrono::steady_clock::now();
+            const double seconds = std::chrono::duration<double>(now - started).count();
             if (seconds > 0.0) {
                 tokens_per_sec_.store(static_cast<float>(generated / seconds), std::memory_order_relaxed);
+            }
+            if (!ttft_logged) {
+                const int64_t ttft = std::chrono::duration_cast<std::chrono::milliseconds>(now - ttft_started).count();
+                last_ttft_ms_.store(ttft, std::memory_order_relaxed);
+                const int32_t prefill = static_cast<int32_t>(n_past) - n_match;
+                __android_log_print(
+                    ANDROID_LOG_INFO,
+                    "Cartridge",
+                    "ttft %lld ms match %d discard %d prefill %d",
+                    static_cast<long long>(ttft),
+                    n_match,
+                    n_discard,
+                    prefill);
+                ttft_logged = true;
             }
 
             if (!emit(false)) {
@@ -482,16 +611,42 @@ void LlamaEngine::generateStream(
             }
 
             decodeLocked(&token, 1, n_past);
+            if (!image) {
+                cached_tokens_.push_back(token);
+            }
             ++n_past;
         }
 
         if (!stopped && ctx_ && epoch_ == epoch) {
             emit(true);
         }
+        if (cancel_.load(std::memory_order_relaxed) || cache_dirty_.load(std::memory_order_relaxed) ||
+            !ctx_ || epoch_ != epoch) {
+            throw GenerationCancelled();
+        }
+        if (image || session_id < 0) {
+            cached_tokens_.clear();
+            cache_valid_ = false;
+            active_session_id_ = -1;
+            n_keep_ = 0;
+        } else {
+            active_session_id_ = session_id;
+            cache_valid_ = true;
+            n_keep_ = n_keep;
+            cache_dirty_.store(false, std::memory_order_relaxed);
+        }
         finish();
     } catch (const GenerationCancelled&) {
+        if (!lock.owns_lock()) {
+            lock.lock();
+        }
+        clearKvLocked();
         finish();
     } catch (...) {
+        if (!lock.owns_lock()) {
+            lock.lock();
+        }
+        clearKvLocked();
         finish();
         throw;
     }
@@ -499,6 +654,7 @@ void LlamaEngine::generateStream(
 
 void LlamaEngine::cancel() {
     cancel_.store(true, std::memory_order_relaxed);
+    cache_dirty_.store(true, std::memory_order_relaxed);
 }
 
 void LlamaEngine::releaseAll() {
@@ -659,18 +815,7 @@ void LlamaEngine::releaseLocked() {
     lru_.clear();
     lru_index_.clear();
 
-    if (sampler_) {
-        llama_sampler_free(sampler_);
-        sampler_ = nullptr;
-    }
-    if (batch_) {
-        llama_batch_ext_free(batch_);
-        batch_ = nullptr;
-    }
-    if (ctx_) {
-        llama_free(ctx_);
-        ctx_ = nullptr;
-    }
+    freeContextLocked();
     vocab_ = nullptr;
     freeVisionLocked();
     if (model_) {
@@ -689,7 +834,11 @@ void LlamaEngine::releaseLocked() {
     mounted_scale_ = 0.0f;
     sampling_ = {};
     last_switch_ms_.store(0, std::memory_order_relaxed);
+    last_ttft_ms_.store(-1, std::memory_order_relaxed);
     tokens_per_sec_.store(0.0f, std::memory_order_relaxed);
+    threads_pending_ = false;
+    invalidateCacheLocked();
+    cache_dirty_.store(false, std::memory_order_relaxed);
     cancel_.store(false, std::memory_order_relaxed);
 }
 
@@ -701,7 +850,127 @@ void LlamaEngine::clearAdaptersLocked() {
     mounted_scale_ = 0.0f;
 }
 
+void LlamaEngine::freeContextLocked() {
+    if (ctx_) {
+        llama_set_adapters_lora(ctx_, nullptr, 0, nullptr);
+    }
+    if (sampler_) {
+        llama_sampler_free(sampler_);
+        sampler_ = nullptr;
+    }
+    if (batch_) {
+        llama_batch_ext_free(batch_);
+        batch_ = nullptr;
+    }
+    if (ctx_) {
+        llama_free(ctx_);
+        ctx_ = nullptr;
+    }
+}
+
+void LlamaEngine::createContextLocked(int32_t threads) {
+    if (!model_ || !vocab_) {
+        throw std::runtime_error("base model is not loaded");
+    }
+    try {
+        llama_context_params context_params = llama_context_default_params();
+        context_params.n_ctx = kContextTokens;
+        context_params.n_batch = kBatchTokens;
+        context_params.n_ubatch = kBatchTokens;
+        context_params.n_threads = threads;
+        context_params.n_threads_batch = threads;
+
+        ctx_ = llama_init_from_model(model_, context_params);
+        if (!ctx_) {
+            throw std::runtime_error("failed to create llama_context");
+        }
+        batch_ = llama_batch_ext_init(ctx_);
+        if (!batch_) {
+            throw std::runtime_error("failed to create llama_batch_ext");
+        }
+        llama_set_abort_callback(ctx_, &LlamaEngine::abortCallback, &cancel_);
+        n_threads_ = threads;
+        rebuildSamplerLocked();
+        invalidateCacheLocked();
+    } catch (...) {
+        freeContextLocked();
+        throw;
+    }
+}
+
+void LlamaEngine::rebuildContextLocked(int32_t threads) {
+    llama_adapter_lora* adapter = nullptr;
+    if (!mounted_path_.empty()) {
+        const auto found = lru_index_.find(mounted_path_);
+        if (found != lru_index_.end()) {
+            adapter = found->second->adapter;
+        }
+    }
+    const float scale = mounted_scale_;
+    freeContextLocked();
+    createContextLocked(threads);
+    if (!adapter) {
+        return;
+    }
+    llama_adapter_lora* adapters[] = {adapter};
+    float scales[] = {scale};
+    if (llama_set_adapters_lora(ctx_, adapters, 1, scales) != 0) {
+        throw std::runtime_error("llama_set_adapters_lora failed");
+    }
+}
+
+void LlamaEngine::setThreads(int32_t count) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const int32_t threads = snapThreadCount(count);
+    n_threads_ = threads;
+    threads_explicit_ = true;
+    if (!model_) {
+        return;
+    }
+    if (ctx_ && !threads_pending_ && llama_n_threads(ctx_) == threads && llama_n_threads_batch(ctx_) == threads) {
+        return;
+    }
+    if (generating_) {
+        threads_pending_ = true;
+        return;
+    }
+    rebuildContextLocked(threads);
+}
+
+int32_t LlamaEngine::threadCount() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (ctx_) {
+        return llama_n_threads(ctx_);
+    }
+    return n_threads_ > 0 ? n_threads_ : autoThreadCount();
+}
+
+int64_t LlamaEngine::lastTtftMillis() const {
+    return last_ttft_ms_.load(std::memory_order_relaxed);
+}
+
+int32_t LlamaEngine::systemKeepLocked(const std::string& system, const std::vector<llama_token>& prompt) const {
+    if (system.empty()) {
+        return 0;
+    }
+    try {
+        const std::vector<llama_token> prefix = tokenizeLocked(renderChat(model_, {ChatTurn{"system", system}}));
+        return commonPrefixLength(prefix, prompt);
+    } catch (const std::exception&) {
+        return 0;
+    }
+}
+
+void LlamaEngine::invalidateCacheLocked() {
+    cached_tokens_.clear();
+    cache_valid_ = false;
+    active_session_id_ = -1;
+    n_keep_ = 0;
+}
+
 void LlamaEngine::clearKvLocked() {
+    invalidateCacheLocked();
+    cache_dirty_.store(false, std::memory_order_relaxed);
     if (!ctx_) {
         return;
     }

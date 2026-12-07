@@ -87,6 +87,14 @@ internal class ModelFiles(private val files: File, private val resolver: Content
     }
 
     fun installCartridge(archive: File): InstalledCartridge = CartridgeArchive.install(archive, cartridges)
+
+    fun installLocalCartridge(archive: File, baseHash: String): InstalledCartridge {
+        val manifest = CartridgeArchive.peekManifest(archive)
+        if (!manifest.baseModelSha256.equals(baseHash, ignoreCase = true)) {
+            throw CartridgeFormatException("卡带要求的基座 SHA-256 与当前模型不一致")
+        }
+        return CartridgeArchive.install(archive, cartridges)
+    }
 }
 
 internal class ProjectionImport(val destination: File, val partial: File) {
