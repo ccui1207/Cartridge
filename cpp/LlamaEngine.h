@@ -149,6 +149,9 @@ private:
     void clearAdaptersLocked();
     void invalidateCacheLocked();
     void clearKvLocked();
+    // Rewrite the KV tail so it matches tokenize(prompt + assistant + template closer).
+    // Returns false only when the cache was cleared because the rewrite failed.
+    bool sealAssistantTurnLocked(const std::string& prompt, const std::string& assistant);
     int32_t systemKeepLocked(const std::string& system, const std::vector<llama_token>& prompt) const;
     void evictOverflowLocked();
     void rebuildSamplerLocked();

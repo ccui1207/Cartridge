@@ -78,4 +78,61 @@ class ContextWindowTest {
         assertEquals("[Image]\na photo", plan.turns.first().content)
         assertEquals("and the title?", plan.turns.last().content)
     }
+
+    @Test
+    fun defaultWindowKeepsSystemAndLastThreeRounds() {
+        val history = (1..5).flatMap { index ->
+            listOf(
+                ContextMessage("user", "q$index-" + "u".repeat(200)),
+                ContextMessage("assistant", "a$index-" + "v".repeat(200)),
+            )
+        }
+
+        val plan = planPrompt(history, "  $system  ")
+
+        assertEquals(system, plan.system)
+        assertEquals("user", plan.turns.first().role)
+        assertTrue(plan.turns.none { it.content.contains("q1-") || it.content.contains("q2-") })
+        assertTrue(plan.turns.any { it.content.contains("q3-") })
+        assertTrue(plan.turns.any { it.content.contains("q5-") })
+        assertTrue(plan.turns.count { it.role == "user" } <= 3)
+        assertTrue(plan.turns.size <= 6)
+        assertTrue(plan.turns.sumOf { it.content.length } <= 1800)
+    }
+
+    @Test
+    fun defaultCharBudgetStaysWithinEighteenHundred() {
+        val history = (1..3).flatMap { index ->
+            listOf(
+                ContextMessage("user", "Q$index" + "x".repeat(500)),
+                ContextMessage("assistant", "A$index" + "y".repeat(200)),
+            )
+        }
+
+        val plan = planPrompt(history, system)
+
+        assertEquals(system, plan.system)
+        assertTrue(plan.turns.none { it.content.contains("Q1") })
+        assertTrue(plan.turns.any { it.content.contains("Q3") })
+        assertTrue(plan.turns.size <= 6)
+        assertTrue(plan.turns.sumOf { it.content.length } <= 1800)
+    }
+
+    @Test
+    fun defaultWindowCapsAtSixMessages() {
+        val history = (1..3).flatMap { index ->
+            listOf(
+                ContextMessage("user", "user $index"),
+                ContextMessage("assistant", "a $index"),
+                ContextMessage("assistant", "b $index"),
+            )
+        }
+
+        val plan = planPrompt(history, system)
+
+        assertTrue(plan.turns.size <= 6)
+        assertTrue(plan.turns.none { it.content == "user 1" })
+        assertTrue(plan.turns.any { it.content == "user 3" })
+        assertEquals("user", plan.turns.first().role)
+    }
 }

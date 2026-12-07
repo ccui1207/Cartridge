@@ -13,15 +13,19 @@ internal data class PromptPlan(
 )
 
 /**
- * Keeps [systemPrompt] whole, then keeps the newest rounds that fit both caps.
+ * Keeps [systemPrompt] whole, then the newest [maxRounds] rounds that also fit
+ * in [maxMessages] messages and [maxChars] characters.
+ * Phone defaults are 3 rounds, 6 messages and 1800 characters.
+ * The character budget counts conversation text only; the system prompt stays.
  * The window always starts with a user turn when any user turn exists.
  * Only the newest user image is returned for encoding. Older images become `[Image]`.
  */
 internal fun planPrompt(
     history: List<ContextMessage>,
     systemPrompt: String,
-    maxChars: Int = 3000,
-    maxRounds: Int = 6,
+    maxChars: Int = 1800,
+    maxRounds: Int = 3,
+    maxMessages: Int = 6,
 ): PromptPlan {
     val rounds = mutableListOf<MutableList<ContextMessage>>()
     for (message in history) {
@@ -32,7 +36,7 @@ internal fun planPrompt(
         }
     }
     var kept = rounds.filter { it.first().role == "user" }.takeLast(maxRounds.coerceAtLeast(1))
-    while (kept.size > 1 && renderedLength(kept) > maxChars) {
+    while (kept.size > 1 && (renderedLength(kept) > maxChars || kept.sumOf { it.size } > maxMessages)) {
         kept = kept.drop(1)
     }
     val flat = kept.flatten()

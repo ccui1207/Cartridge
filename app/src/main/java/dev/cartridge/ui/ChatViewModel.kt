@@ -686,6 +686,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val plan = planPrompt(
                         history.map { ContextMessage(it.role, it.text, it.imagePath) },
                         cartridge?.manifest?.systemPrompt.orEmpty(),
+                        maxChars = 1800,
+                        maxRounds = 3,
                     )
                     val digest = if (snapshot.webSearch && text.isNotBlank()) {
                         lookupSearch(text, generationId) { scope.isActive }

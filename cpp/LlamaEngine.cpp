@@ -56,6 +56,39 @@ int32_t commonPrefixLength(const std::vector<llama_token>& cached, const std::ve
     return static_cast<int32_t>(index);
 }
 
+// Text between the previous turn's end tag and the assistant header, so the
+// next chat-template render starts with the same bytes this turn already decoded.
+// ChatML yields "<|im_end|>\n". Llama 3 yields "<|eot_id|>".
+std::string chatTurnCloser(const std::string& prompt) {
+    const char* headers[] = {"<|im_start|>assistant", "<|start_header_id|>assistant"};
+    size_t header = std::string::npos;
+    for (const char* marker : headers) {
+        const size_t found = prompt.rfind(marker);
+        if (found != std::string::npos && (header == std::string::npos || found > header)) {
+            header = found;
+        }
+    }
+    const char* tags[] = {"<|im_end|>", "<|eot_id|>", "<end_of_turn>", "</s>", "<|end|>"};
+    if (header != std::string::npos) {
+        size_t best = std::string::npos;
+        for (const char* tag : tags) {
+            const size_t found = prompt.rfind(tag, header);
+            if (found != std::string::npos && found < header && (best == std::string::npos || found > best)) {
+                best = found;
+            }
+        }
+        if (best != std::string::npos) {
+            return prompt.substr(best, header - best);
+        }
+    }
+    for (const char* tag : tags) {
+        if (prompt.find(tag) != std::string::npos) {
+            return tag;
+        }
+    }
+    return {};
+}
+
 int32_t windowDiscard(int32_t prompt_length, int32_t n_keep, int32_t n_ctx, int32_t reserve) {
     if (n_keep < 0) {
         n_keep = 0;
@@ -523,6 +556,15 @@ void LlamaEngine::generateStream(
             if (n_match > static_cast<int32_t>(prompt_tokens.size())) {
                 n_match = static_cast<int32_t>(prompt_tokens.size());
             }
+            // A fork of only the template-boundary tail is trimmed above with
+            // llama_memory_seq_rm. Prefill continues from n_match; the cache is
+            // cleared only when that removal itself fails.
+            __android_log_print(
+                ANDROID_LOG_INFO,
+                "Cartridge",
+                "KV prefix match: n_past=%d / total=%d",
+                n_match,
+                static_cast<int32_t>(prompt_tokens.size()));
             if (static_cast<int32_t>(prompt_tokens.size()) >= n_ctx) {
                 throw std::runtime_error("prompt exceeds context length");
             }
@@ -552,6 +594,7 @@ void LlamaEngine::generateStream(
         int32_t generated = 0;
         bool stopped = false;
         std::string pending;
+        std::string assistant;
 
         auto emit = [&](bool force) -> bool {
             const size_t count = force ? pending.size() : completeUtf8Prefix(pending);
@@ -569,8 +612,11 @@ void LlamaEngine::generateStream(
                 throw;
             }
             lock.lock();
-            return keep && ctx_ && epoch_ == epoch &&
-                   !cancel_.load(std::memory_order_relaxed);
+            if (!keep) {
+                return false;
+            }
+            assistant += piece;
+            return ctx_ && epoch_ == epoch && !cancel_.load(std::memory_order_relaxed);
         };
 
         while (generated < sampling_.max_tokens && static_cast<int32_t>(n_past) < n_ctx) {
@@ -629,7 +675,7 @@ void LlamaEngine::generateStream(
             cache_valid_ = false;
             active_session_id_ = -1;
             n_keep_ = 0;
-        } else {
+        } else if (sealAssistantTurnLocked(prompt, assistant)) {
             active_session_id_ = session_id;
             cache_valid_ = true;
             n_keep_ = n_keep;
@@ -959,6 +1005,57 @@ int32_t LlamaEngine::systemKeepLocked(const std::string& system, const std::vect
     } catch (const std::exception&) {
         return 0;
     }
+}
+
+bool LlamaEngine::sealAssistantTurnLocked(const std::string& prompt, const std::string& assistant) {
+    if (!ctx_ || !vocab_) {
+        return false;
+    }
+    const std::string closer = chatTurnCloser(prompt);
+    std::string body = assistant;
+    if (!closer.empty() && body.size() >= closer.size() &&
+        body.compare(body.size() - closer.size(), closer.size(), closer) == 0) {
+        body.resize(body.size() - closer.size());
+    }
+    const std::string canonical = prompt + body + closer;
+    std::vector<llama_token> wanted;
+    try {
+        wanted = tokenizeLocked(canonical);
+    } catch (const std::exception&) {
+        return true;
+    }
+    const int32_t n_ctx = static_cast<int32_t>(llama_n_ctx(ctx_));
+    if (static_cast<int32_t>(wanted.size()) >= n_ctx) {
+        return true;
+    }
+
+    const int32_t matched = commonPrefixLength(cached_tokens_, wanted);
+    if (matched < static_cast<int32_t>(cached_tokens_.size())) {
+        llama_memory_t memory = llama_get_memory(ctx_);
+        // Keep the common prefix. A short template-boundary tail is removed
+        // here instead of clearing the whole cache and prefilling again.
+        if (!memory || !llama_memory_seq_rm(memory, 0, matched, -1)) {
+            return true;
+        }
+        cached_tokens_.resize(static_cast<size_t>(matched));
+    }
+    if (matched < static_cast<int32_t>(wanted.size())) {
+        try {
+            decodeLocked(wanted.data() + matched, static_cast<int32_t>(wanted.size()) - matched, matched);
+        } catch (const GenerationCancelled&) {
+            throw;
+        } catch (const std::exception&) {
+            clearKvLocked();
+            return false;
+        }
+    }
+    cached_tokens_ = std::move(wanted);
+    __android_log_print(
+        ANDROID_LOG_INFO,
+        "Cartridge",
+        "KV turn seal: n_past=%d",
+        static_cast<int32_t>(cached_tokens_.size()));
+    return true;
 }
 
 void LlamaEngine::invalidateCacheLocked() {
