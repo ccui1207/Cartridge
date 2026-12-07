@@ -1,0 +1,57 @@
+package dev.cartridge.ui
+
+import dev.cartridge.cartridge.InstalledCartridge
+import dev.cartridge.search.SourceLink
+
+const val StatusSearching = "正在联网搜索…"
+const val StatusEncoding = "正在编码图片…"
+const val StatusThinking = "思考中…"
+
+internal val LiveStatus = setOf(StatusSearching, StatusEncoding, StatusThinking)
+
+data class ChatMessage(
+    val role: String,
+    val text: String,
+    val imagePath: String? = null,
+    val sources: List<SourceLink> = emptyList(),
+)
+
+data class Telemetry(
+    val cartridgeName: String = "Base",
+    val switchMs: Long = -1,
+    val tokensPerSecond: Float = 0f,
+    val memoryMb: Float = -1f,
+)
+
+data class ConversationListItem(
+    val id: Long,
+    val title: String,
+    val cartridgeId: String?,
+    val updatedAt: Long,
+)
+
+data class ChatUiState(
+    val modelLabel: String = "",
+    val modelSha256: String = "",
+    val modelReady: Boolean = false,
+    val status: String = "",
+    val error: String = "",
+    val cartridges: List<InstalledCartridge> = emptyList(),
+    val mountedId: String? = null,
+    val messages: List<ChatMessage> = emptyList(),
+    val draft: String = "",
+    val generating: Boolean = false,
+    val busy: Boolean = false,
+    val names: Map<String, String> = emptyMap(),
+    val mmprojReady: Boolean = false,
+    val mmprojLabel: String = "",
+    val pendingImage: String? = null,
+    val webSearch: Boolean = false,
+    val searchProvider: String = "tavily",
+    val tavilyKey: String = "",
+    val searxngUrl: String = "",
+    val sessionId: Long? = null,
+    val conversations: List<ConversationListItem> = emptyList(),
+    val hint: String = "",
+    val telemetry: Telemetry = Telemetry(),
+)

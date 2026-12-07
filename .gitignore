@@ -1,0 +1,34 @@
+.gradle/
+.kotlin/
+.idea/
+.cxx/
+.externalNativeBuild/
+build/
+local.properties
+*.iml
+
+# Local models, cartridges and Android build outputs
+*.gguf
+*.safetensors
+*.cartridge
+*.apk
+*.aab
+
+# Local credentials and diagnostics
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+keystore.properties
+*.log
+*.pcap
+*.pcapng
+captures/
+screenshots/
+recordings/
+
+# Python and desktop caches
+__pycache__/
+*.pyc
+.DS_Store

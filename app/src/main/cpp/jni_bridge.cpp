@@ -1,0 +1,344 @@
+#include "LlamaEngine.h"
+
+#include <android/log.h>
+#include <jni.h>
+
+#include <exception>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr const char* kLogTag = "Cartridge";
+
+void logError(const char* operation, const std::exception& ex) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "%s: %s", operation, ex.what());
+}
+
+void throwJava(JNIEnv* env, const char* message) {
+    if (env->ExceptionCheck()) {
+        return;
+    }
+    jclass type = env->FindClass("java/lang/RuntimeException");
+    if (type) {
+        env->ThrowNew(type, message ? message : "native error");
+        env->DeleteLocalRef(type);
+    }
+}
+
+std::string fromJstring(JNIEnv* env, jstring value) {
+    if (!value) {
+        return {};
+    }
+    const char* chars = env->GetStringUTFChars(value, nullptr);
+    if (!chars) {
+        throw std::runtime_error("failed to read Java string");
+    }
+    std::string copy(chars);
+    env->ReleaseStringUTFChars(value, chars);
+    return copy;
+}
+
+struct JavaUtf8 {
+    jclass string_class = nullptr;
+    jmethodID ctor = nullptr;
+    jstring charset = nullptr;
+    std::once_flag once;
+
+    void ensure(JNIEnv* env) {
+        std::call_once(once, [&]() {
+            jclass local = env->FindClass("java/lang/String");
+            if (!local) {
+                throw std::runtime_error("java.lang.String is unavailable");
+            }
+            string_class = static_cast<jclass>(env->NewGlobalRef(local));
+            env->DeleteLocalRef(local);
+            ctor = env->GetMethodID(string_class, "<init>", "([BLjava/lang/String;)V");
+            jstring name = env->NewStringUTF("UTF-8");
+            if (name) {
+                charset = static_cast<jstring>(env->NewGlobalRef(name));
+                env->DeleteLocalRef(name);
+            }
+        });
+    }
+
+    jstring make(JNIEnv* env, const std::string& text) {
+        ensure(env);
+        if (!string_class || !ctor || !charset) {
+            throw std::runtime_error("java.lang.String is unavailable");
+        }
+        jbyteArray bytes = env->NewByteArray(static_cast<jsize>(text.size()));
+        if (!bytes) {
+            throw std::runtime_error("failed to allocate token bytes");
+        }
+        if (!text.empty()) {
+            env->SetByteArrayRegion(
+                bytes,
+                0,
+                static_cast<jsize>(text.size()),
+                reinterpret_cast<const jbyte*>(text.data()));
+        }
+        jobject created = env->NewObject(string_class, ctor, bytes, charset);
+        env->DeleteLocalRef(bytes);
+        if (env->ExceptionCheck() || !created) {
+            throw std::runtime_error("failed to build Java string");
+        }
+        return static_cast<jstring>(created);
+    }
+};
+
+JavaUtf8& utf8() {
+    static JavaUtf8 factory;
+    return factory;
+}
+
+bool emitToken(JNIEnv* env, jobject callback, jmethodID method, const std::string& piece) {
+    jstring text = utf8().make(env, piece);
+    const jboolean keep = env->CallBooleanMethod(callback, method, text);
+    env->DeleteLocalRef(text);
+    if (env->ExceptionCheck()) {
+        throw std::runtime_error("token callback threw");
+    }
+    return keep == JNI_TRUE;
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_loadBaseModel(JNIEnv* env, jclass, jstring path) {
+    try {
+        LlamaEngine::instance().loadBaseModel(fromJstring(env, path));
+        __android_log_print(ANDROID_LOG_INFO, kLogTag, "base model loaded");
+    } catch (const std::exception& ex) {
+        logError("loadBaseModel", ex);
+        throwJava(env, ex.what());
+    }
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_cartridge_engine_NativeEngine_switchCartridge(
+    JNIEnv* env,
+    jclass,
+    jstring lora_path,
+    jfloat scale,
+    jstring grammar_path) {
+    try {
+        const int64_t elapsed = LlamaEngine::instance().switchCartridge(
+            fromJstring(env, lora_path),
+            scale,
+            fromJstring(env, grammar_path));
+        __android_log_print(ANDROID_LOG_INFO, kLogTag, "switchCartridge %lld ms", static_cast<long long>(elapsed));
+        return static_cast<jlong>(elapsed);
+    } catch (const std::exception& ex) {
+        logError("switchCartridge", ex);
+        throwJava(env, ex.what());
+        return -1;
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_unloadLora(JNIEnv* env, jclass, jstring lora_path) {
+    try {
+        LlamaEngine::instance().unloadLora(fromJstring(env, lora_path));
+    } catch (const std::exception& ex) {
+        throwJava(env, ex.what());
+    }
+}
+
+std::vector<ChatTurn> readTurns(JNIEnv* env, jobjectArray roles, jobjectArray contents) {
+    if (!roles || !contents) {
+        throw std::runtime_error("chat messages are missing");
+    }
+    const jsize count = env->GetArrayLength(roles);
+    if (count <= 0 || count != env->GetArrayLength(contents)) {
+        throw std::runtime_error("chat roles and contents have different lengths");
+    }
+    std::vector<ChatTurn> turns;
+    turns.reserve(static_cast<size_t>(count));
+    for (jsize i = 0; i < count; ++i) {
+        auto role = static_cast<jstring>(env->GetObjectArrayElement(roles, i));
+        auto content = static_cast<jstring>(env->GetObjectArrayElement(contents, i));
+        turns.push_back(ChatTurn{fromJstring(env, role), fromJstring(env, content)});
+        if (role) {
+            env->DeleteLocalRef(role);
+        }
+        if (content) {
+            env->DeleteLocalRef(content);
+        }
+    }
+    return turns;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_cartridge_engine_NativeEngine_applyChatTemplate(
+    JNIEnv* env,
+    jclass,
+    jobjectArray roles,
+    jobjectArray contents) {
+    try {
+        const std::string prompt = LlamaEngine::instance().applyChatTemplate(readTurns(env, roles, contents));
+        return utf8().make(env, prompt);
+    } catch (const std::exception& ex) {
+        throwJava(env, ex.what());
+        return nullptr;
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_generateStream(
+    JNIEnv* env,
+    jclass,
+    jstring prompt,
+    jfloat temperature,
+    jfloat top_p,
+    jint max_tokens,
+    jobject callback) {
+    try {
+        if (!callback) {
+            throw std::runtime_error("token callback is null");
+        }
+        jclass type = env->GetObjectClass(callback);
+        jmethodID method = env->GetMethodID(type, "onToken", "(Ljava/lang/String;)Z");
+        env->DeleteLocalRef(type);
+        if (!method) {
+            throw std::runtime_error("TokenCallback.onToken(String) was not found");
+        }
+
+        SamplingParams sampling;
+        sampling.temperature = temperature;
+        sampling.top_p = top_p;
+        sampling.top_k = 40;
+        sampling.max_tokens = static_cast<int32_t>(max_tokens);
+        const std::string text = fromJstring(env, prompt);
+        LlamaEngine::instance().generateStream(text, sampling, [&](const std::string& piece) {
+            return emitToken(env, callback, method, piece);
+        });
+    } catch (const std::exception& ex) {
+        if (!env->ExceptionCheck()) {
+            logError("generateStream", ex);
+            throwJava(env, ex.what());
+        }
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_loadMmproj(JNIEnv* env, jclass, jstring path) {
+    try {
+        LlamaEngine::instance().loadMmproj(fromJstring(env, path));
+        __android_log_print(ANDROID_LOG_INFO, kLogTag, "mmproj loaded");
+    } catch (const std::exception& ex) {
+        logError("loadMmproj", ex);
+        throwJava(env, ex.what());
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_unloadMmproj(JNIEnv* env, jclass) {
+    try {
+        LlamaEngine::instance().unloadMmproj();
+    } catch (const std::exception& ex) {
+        throwJava(env, ex.what());
+    }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_cartridge_engine_NativeEngine_hasMmproj(JNIEnv*, jclass) {
+    return LlamaEngine::instance().hasMmproj() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_cartridge_engine_NativeEngine_mediaMarker(JNIEnv* env, jclass) {
+    try {
+        return utf8().make(env, LlamaEngine::instance().mediaMarker());
+    } catch (const std::exception& ex) {
+        throwJava(env, ex.what());
+        return nullptr;
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_generateStreamWithImage(
+    JNIEnv* env,
+    jclass,
+    jstring prompt,
+    jfloat temperature,
+    jfloat top_p,
+    jint max_tokens,
+    jstring image_path,
+    jobject callback) {
+    try {
+        if (!callback) {
+            throw std::runtime_error("media callback is null");
+        }
+        jclass type = env->GetObjectClass(callback);
+        jmethodID encoding = env->GetMethodID(type, "onEncodingImage", "()V");
+        jmethodID token = env->GetMethodID(type, "onToken", "(Ljava/lang/String;)Z");
+        env->DeleteLocalRef(type);
+        if (!encoding || !token) {
+            throw std::runtime_error("MediaCallback methods were not found");
+        }
+
+        SamplingParams sampling;
+        sampling.temperature = temperature;
+        sampling.top_p = top_p;
+        sampling.top_k = 40;
+        sampling.max_tokens = static_cast<int32_t>(max_tokens);
+        const std::string text = fromJstring(env, prompt);
+        const std::string image = fromJstring(env, image_path);
+        LlamaEngine::instance().generateStream(
+            text,
+            sampling,
+            [&](const std::string& piece) { return emitToken(env, callback, token, piece); },
+            image,
+            [&]() {
+                env->CallVoidMethod(callback, encoding);
+                if (env->ExceptionCheck()) {
+                    throw std::runtime_error("encoding callback threw");
+                }
+            });
+    } catch (const std::exception& ex) {
+        if (!env->ExceptionCheck()) {
+            logError("generateStreamWithImage", ex);
+            throwJava(env, ex.what());
+        }
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_cancel(JNIEnv*, jclass) {
+    LlamaEngine::instance().cancel();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_releaseAll(JNIEnv* env, jclass) {
+    try {
+        LlamaEngine::instance().releaseAll();
+    } catch (const std::exception& ex) {
+        throwJava(env, ex.what());
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_release(JNIEnv* env, jclass) {
+    try {
+        LlamaEngine::instance().release();
+    } catch (const std::exception& ex) {
+        throwJava(env, ex.what());
+    }
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_cartridge_engine_NativeEngine_lastSwitchMillis(JNIEnv*, jclass) {
+    return static_cast<jlong>(LlamaEngine::instance().lastSwitchMillis());
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_dev_cartridge_engine_NativeEngine_tokensPerSecond(JNIEnv*, jclass) {
+    return LlamaEngine::instance().tokensPerSecond();
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_dev_cartridge_engine_NativeEngine_nativeMemoryMb(JNIEnv*, jclass) {
+    return LlamaEngine::instance().nativeMemoryMb();
+}

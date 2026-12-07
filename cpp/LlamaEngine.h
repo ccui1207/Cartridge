@@ -1,0 +1,167 @@
+#pragma once
+
+#include "llama.h"
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <list>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+// Cartridge native engine, bound to one resident base model.
+//
+// API provided by the pinned llama.cpp submodule:
+//   load LoRA:     llama_adapter_lora_init / llama_adapter_lora_free
+//   mount LoRA:    llama_set_adapters_lora          (batch API)
+//   clear KV:      llama_memory_clear(llama_get_memory(ctx), true)
+//   decode:        llama_process(..., LLAMA_PROCESS_TYPE_DECODE, batch_ext)
+//   grammar:       llama_sampler_init_grammar
+//   vision:        mtmd_init_from_file / mtmd_free / mtmd_tokenize
+//                  mtmd_helper_bitmap_init_from_file / mtmd_helper_eval_chunks
+//
+// Threading: every public method except cancel() and nativeMemoryMb() takes
+// the engine mutex. generateStream() drops the mutex while invoking the
+// callback. The callback may call cancel(). It must not call generateStream()
+// again. load/switch/release from the callback are safe and abort this run.
+
+struct mtmd_context;
+
+struct SamplingParams {
+    float temperature = 0.8f;  // <= 0 -> greedy
+    float top_p = 0.9f;        // (0, 1]
+    int32_t top_k = 40;        // 0 -> disabled
+    int32_t max_tokens = 512;  // >= 1, clamped to the free context
+
+    bool operator==(const SamplingParams& other) const {
+        return temperature == other.temperature && top_p == other.top_p &&
+               top_k == other.top_k && max_tokens == other.max_tokens;
+    }
+    bool operator!=(const SamplingParams& other) const { return !(*this == other); }
+};
+
+struct ChatTurn {
+    std::string role;
+    std::string content;
+};
+
+class LlamaEngine {
+public:
+    using TokenCallback = std::function<bool(const std::string& piece)>;
+
+    static constexpr size_t kLruCapacity = 3;
+    static constexpr uint32_t kContextTokens = 2048;
+    static constexpr uint32_t kBatchTokens = 512;
+
+    static LlamaEngine& instance();
+
+    // mmap the base GGUF and keep it resident. A second call with the same
+    // path is a no-op. A different path frees the previous model first.
+    void loadBaseModel(const std::string& path);
+
+    // Mount one LoRA without reloading the base model.
+    // lora_path empty -> eject every adapter and run the base model.
+    // grammar_path empty -> no GBNF constraint. The grammar root symbol is "root".
+    // Returns the wall time of this call in milliseconds.
+    // Always clears the KV cache, including a cache hit.
+    int64_t switchCartridge(const std::string& lora_path, float scale, const std::string& grammar_path);
+
+    // Drop one cached adapter. If it is mounted, the context falls back to the
+    // base model and the KV cache is cleared.
+    void unloadLora(const std::string& lora_path);
+
+    // Render turns with the base model's built-in chat template (GGUF
+    // tokenizer.chat_template), ending with the assistant prefix.
+    std::string applyChatTemplate(const std::vector<ChatTurn>& turns) const;
+
+    // Optional vision projector. The base model must already be loaded.
+    // A new base model or release() frees this context. Text mode is unchanged
+    // while no projector is loaded. LoRA stays on the language context.
+    void loadMmproj(const std::string& path);
+    void unloadMmproj();
+    bool hasMmproj() const;
+    // Marker that mtmd_tokenize replaces with the image chunk.
+    std::string mediaMarker() const;
+
+    // Stateless completion: the KV cache is cleared, then `prompt` is prefilled.
+    // `on_token` receives UTF-8 pieces and returns false to stop.
+    // `sampling` applies to this call; the sampler chain is rebuilt only when it changes.
+    // A non-empty image_path requires a loaded mmproj. The prompt should contain
+    // mediaMarker(); otherwise the marker is inserted at the start.
+    // on_encoding_image runs once, before the image is decoded, with the mutex released.
+    void generateStream(
+        const std::string& prompt,
+        const SamplingParams& sampling,
+        const TokenCallback& on_token,
+        const std::string& image_path = {},
+        const std::function<void()>& on_encoding_image = {});
+
+    // Cooperative cancel. Safe to call from any thread, including the token callback.
+    void cancel();
+
+    // Free every LoRA and the grammar. The base model stays mapped.
+    void releaseAll();
+
+    // Free LoRAs, context, model and the llama backend.
+    void release();
+
+    // Lock-free; safe to poll from the UI thread during generation.
+    int64_t lastSwitchMillis() const;
+    float tokensPerSecond() const;
+    float nativeMemoryMb() const;
+
+private:
+    struct LoraSlot {
+        std::string path;
+        llama_adapter_lora* adapter = nullptr;
+        float scale = 1.0f;
+    };
+
+    LlamaEngine() = default;
+    ~LlamaEngine();
+    LlamaEngine(const LlamaEngine&) = delete;
+    LlamaEngine& operator=(const LlamaEngine&) = delete;
+
+    static bool abortCallback(void* data);
+
+    void releaseAllLocked();
+    void releaseLocked();
+    void clearAdaptersLocked();
+    void clearKvLocked();
+    void evictOverflowLocked();
+    void rebuildSamplerLocked();
+    void decodeLocked(const llama_token* tokens, int32_t n_tokens, llama_pos pos0);
+    llama_pos prefillImageLocked(const std::string& prompt, const std::string& image_path);
+    void freeVisionLocked();
+    std::vector<llama_token> tokenizeLocked(const std::string& text) const;
+    std::string pieceOfLocked(llama_token token) const;
+
+    mutable std::mutex mu_;
+    std::atomic<bool> cancel_{false};
+    uint64_t epoch_ = 0;
+    bool generating_ = false;
+    bool backend_ready_ = false;
+
+    llama_model* model_ = nullptr;
+    mtmd_context* vision_ = nullptr;
+    llama_context* ctx_ = nullptr;
+    llama_batch_ext* batch_ = nullptr;
+    const llama_vocab* vocab_ = nullptr;
+    llama_sampler* sampler_ = nullptr;
+
+    std::string model_path_;
+    std::string mmproj_path_;
+    std::string mounted_path_;
+    std::string grammar_;
+    float mounted_scale_ = 0.0f;
+    SamplingParams sampling_;
+
+    std::list<LoraSlot> lru_;
+    std::unordered_map<std::string, std::list<LoraSlot>::iterator> lru_index_;
+
+    std::atomic<int64_t> last_switch_ms_{0};
+    std::atomic<float> tokens_per_sec_{0.0f};
+};
