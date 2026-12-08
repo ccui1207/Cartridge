@@ -27,7 +27,9 @@ class CatalogDownloadTest {
 
         val builtin = CatalogRepository.catalog
         assertEquals(4, builtin.models.size)
-        assertEquals(2, builtin.cartridges.size)
+        assertEquals(0, builtin.cartridges.size)
+        assertTrue(builtin.entries.none { it.url.contains("github.com") })
+        assertTrue(builtin.entries.none { it.sha256.startsWith("00000000") })
         assertEquals(
             "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
             builtin.models.first { it.id == "qwen25-3b-q4km" }.sha256,

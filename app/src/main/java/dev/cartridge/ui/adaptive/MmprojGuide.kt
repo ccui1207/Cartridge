@@ -1,0 +1,49 @@
+package dev.cartridge.ui.adaptive
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.cartridge.ui.settings.CompactAction
+import dev.cartridge.ui.theme.Hairline
+import dev.cartridge.ui.theme.cartridgeColors
+
+private val Guide = RoundedCornerShape(12.dp)
+
+@Composable
+internal fun MmprojGuide(
+    offerDownload: Boolean,
+    onDownload: () -> Unit,
+    onBind: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = cartridgeColors()
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .border(Hairline, colors.hairline, Guide)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "已识别为多模态模型，需绑定视觉投影 mmproj 以启用识图",
+            modifier = Modifier.weight(1f),
+            color = colors.muted,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+        )
+        if (offerDownload) {
+            CompactAction("下载", enabled = true, inverse = true, onClick = onDownload)
+        }
+        CompactAction("绑定", enabled = true, onClick = onBind)
+    }
+}

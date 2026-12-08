@@ -53,6 +53,23 @@
 -keep class dev.cartridge.search.SearchOutcome { *; }
 -keep class dev.cartridge.search.SourceLink { *; }
 
+# Capability catalog values are kept across R8 even when only the hub reads them.
+-keep class dev.cartridge.data.catalog.Artifact { *; }
+-keep class dev.cartridge.data.catalog.Capability { *; }
+-keep class dev.cartridge.data.catalog.DownloadMirror { *; }
+-keep class dev.cartridge.data.catalog.DependencyPlan { *; }
+-keep enum dev.cartridge.data.catalog.MirrorSource { *; }
+-keep enum dev.cartridge.data.catalog.ArtifactType { *; }
+-keep enum dev.cartridge.data.catalog.ArtifactAvailability { *; }
+-keep enum dev.cartridge.data.catalog.MirrorPreference { *; }
+-keep enum dev.cartridge.data.catalog.CapabilityInstallStatus { *; }
+-keep enum dev.cartridge.data.catalog.SwitchMode { *; }
+-keep class dev.cartridge.data.modality.DetectedModelProfile { *; }
+-keep class dev.cartridge.data.catalog.ParsedModelLink { *; }
+-keep enum dev.cartridge.data.modality.ModelModality { *; }
+-keep enum dev.cartridge.ui.adaptive.ChatShell { *; }
+-keep enum dev.cartridge.ui.adaptive.VoiceSessionState { *; }
+
 # Coroutines and serialization ship their own consumer rules.
 # Keep the Android dispatcher lookup and the JSON runtime entry points R8 cannot see statically.
 -keep class kotlinx.coroutines.android.AndroidDispatcherFactory { *; }

@@ -2,6 +2,11 @@ package dev.cartridge.ui
 
 import dev.cartridge.cartridge.InstalledCartridge
 import dev.cartridge.data.DownloadStatus
+import dev.cartridge.data.catalog.CapabilityInstallProgress
+import dev.cartridge.data.catalog.DependencyPlan
+import dev.cartridge.data.catalog.MirrorPreference
+import dev.cartridge.data.modality.DetectedModelProfile
+import dev.cartridge.data.modality.ModelModality
 import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.search.SourceLink
 
@@ -64,5 +69,17 @@ data class ChatUiState(
     val vulkanDeviceName: String = "",
     val downloads: Map<String, DownloadStatus> = emptyMap(),
     val catalogReady: Set<String> = emptySet(),
+    val capabilityId: String? = null,
+    val capabilityPrompt: String = "",
+    val mirrorPreference: MirrorPreference = MirrorPreference.AUTO,
+    val capabilityPlans: Map<String, DependencyPlan> = emptyMap(),
+    val capabilityInstall: CapabilityInstallProgress? = null,
+    val modelProfile: DetectedModelProfile = DetectedModelProfile(
+        modality = ModelModality.TEXT,
+        architecture = null,
+        requiresCompanionMmproj = false,
+        hasCompanionMmproj = false,
+        detectionSource = "",
+    ),
     val telemetry: Telemetry = Telemetry(),
 )

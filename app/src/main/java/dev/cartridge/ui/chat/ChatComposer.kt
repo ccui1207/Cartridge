@@ -28,8 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,6 +54,7 @@ internal fun Composer(
     onStop: () -> Unit,
     onPickImage: () -> Unit,
     onClearImage: () -> Unit,
+    imageEnabled: Boolean = false,
     onToggleSearch: () -> Unit,
 ) {
     val colors = cartridgeColors()
@@ -61,7 +63,6 @@ internal fun Composer(
         modifier = Modifier
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             .padding(12.dp)
-            .shadow(2.dp, FloatField, ambientColor = Color(0x14000000), spotColor = Color(0x14000000))
             .clip(FloatField)
             .background(colors.surface)
             .border(Hairline, colors.hairline, FloatField)
@@ -84,11 +85,12 @@ internal fun Composer(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (state.mmprojReady) {
+            if (imageEnabled) {
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clickable(enabled = !state.busy && !state.generating, onClick = onPickImage),
+                        .semantics { contentDescription = "相册或拍照" }
+                    .clickable(enabled = !state.busy && !state.generating, onClick = onPickImage),
                     contentAlignment = Alignment.Center,
                 ) {
                     ImageGlyph(colors.muted)

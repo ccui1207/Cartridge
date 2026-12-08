@@ -3,6 +3,7 @@ package dev.cartridge.ui.chat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -51,8 +52,15 @@ import dev.cartridge.ui.theme.cartridgeColors
 import java.util.Locale
 
 @Composable
-internal fun TitleBar(onMenu: () -> Unit, onSettings: () -> Unit) {
+internal fun TitleBar(
+    modelLabel: String,
+    modalityBadge: String?,
+    onMenu: () -> Unit,
+    onSettings: () -> Unit,
+    onCapabilities: () -> Unit,
+) {
     val colors = cartridgeColors()
+    val title = modelLabel.ifBlank { "Cartridge" }
     Row(
         modifier = Modifier.fillMaxWidth().padding(end = 4.dp, top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -61,12 +69,26 @@ internal fun TitleBar(onMenu: () -> Unit, onSettings: () -> Unit) {
             Icon(Icons.Filled.Menu, contentDescription = "会话", tint = colors.ink)
         }
         Text(
-            text = "Cartridge",
-            modifier = Modifier.weight(1f),
+            text = title,
+            modifier = Modifier.weight(1f).clickable(onClick = onCapabilities),
             color = colors.ink,
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        if (modalityBadge != null) {
+            Text(
+                text = modalityBadge,
+                modifier = Modifier
+                    .padding(end = 4.dp)
+                    .border(Hairline, colors.hairline, Slot)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                color = colors.muted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+            )
+        }
         IconButton(onClick = onSettings) {
             Icon(Icons.Filled.Settings, contentDescription = "设置", tint = colors.ink)
         }
