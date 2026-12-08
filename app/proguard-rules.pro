@@ -65,10 +65,12 @@
 -keep enum dev.cartridge.data.catalog.CapabilityInstallStatus { *; }
 -keep enum dev.cartridge.data.catalog.SwitchMode { *; }
 -keep class dev.cartridge.data.modality.DetectedModelProfile { *; }
--keep class dev.cartridge.data.catalog.ParsedModelLink { *; }
 -keep enum dev.cartridge.data.modality.ModelModality { *; }
 -keep enum dev.cartridge.ui.adaptive.ChatShell { *; }
--keep enum dev.cartridge.ui.adaptive.VoiceSessionState { *; }
+-keep enum dev.cartridge.data.voice.VoiceSessionState { *; }
+
+# The remote repository parser reads JsonObject keys and constructs its models directly.
+# Download progress travels through typed flows. AGP keeps the manifest-declared ModelDownloadService.
 
 # Coroutines and serialization ship their own consumer rules.
 # Keep the Android dispatcher lookup and the JSON runtime entry points R8 cannot see statically.

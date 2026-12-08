@@ -46,8 +46,10 @@ internal class ModelFiles(private val files: File, private val resolver: Content
     fun projectionAt(savedPath: String?): File? = resolveMmproj(files, savedPath)
 
     fun removeBase(base: File?) {
-        base?.delete()
-        base?.parentFile?.takeIf { it.parentFile == models }?.delete()
+        if (base == null) return
+        val workspace = base.parentFile?.takeIf { it.parentFile == models && it.name.startsWith("import-") }
+        if (workspace != null || base == File(models, "base.gguf")) base.delete()
+        workspace?.delete()
     }
 
     fun discardBase(candidate: File?) {
@@ -56,7 +58,7 @@ internal class ModelFiles(private val files: File, private val resolver: Content
     }
 
     fun removeProjection(path: String?) {
-        path?.let { File(it).delete() }
+        if (path == File(models, "mmproj.gguf").absolutePath) File(path).delete()
     }
 
     fun projectionImport(): ProjectionImport {

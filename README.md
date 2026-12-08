@@ -36,7 +36,9 @@ Running multiple specialized LLMs on mobile typically requires reloading multi-g
 * **Same-Session KV Reuse** — Later turns reuse the matching KV prefix and prefill the remaining tokens. Trimming the chat history can shorten the reusable prefix. The telemetry capsule shows time to first token.
 * **CPU Thread Choice** — Settings offers 2, 4, 6, or 8 threads. Changing the thread count rebuilds `llama_context` and leaves the mapped base weights in place.
 * **Vulkan GPU Backend (Beta)** — CPU is the default. On supported builds and devices, select **Vulkan (Beta)** in **Settings → Base Model → Backend**. The vision projector runs on CPU with either inference backend.
-* **Recommended Downloads**: Settings lists checked Qwen GGUF bases, a matching `mmproj`, and starter cartridges. A finished download is SHA-256 verified, then mounted with the existing loaders.
+* **Model Hub** — Import public ModelScope or Hugging Face repository links and GGUF file links. A matching `mmproj` is selected by default when available. Downloads continue in the background through Android's `dataSync` foreground service, with progress and a cancel action in the notification.
+* **Current Model** — The `CURRENT MODEL` card shows the active base, modality, size, SHA-256 prefix, and mounted cartridge. Catalog reuse requires an exact SHA-256 match. The hub supports single-file GGUF imports only.
+* **Realtime Voice Stage** — Open it from the chat header for live captions, streaming speech playback, and manual interruption. On-device ASR requires an available system offline speech pack for the selected language. When unavailable, Cartridge falls back to the system ASR, which may need Internet access. Playback uses an installed local TTS voice.
 
 ---
 

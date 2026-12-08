@@ -1,5 +1,13 @@
 package dev.cartridge.data
 
+import dev.cartridge.data.download.DownloadStatus
+import dev.cartridge.data.download.DownloadStream
+import dev.cartridge.data.download.DownloadTransport
+import dev.cartridge.data.download.RawConnection
+import dev.cartridge.data.download.openFollowingRedirects
+import dev.cartridge.data.download.resolveRedirect
+import dev.cartridge.data.download.runDownload
+import dev.cartridge.data.download.totalFromContentRange
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest

@@ -1,3 +1,4 @@
+# Gradle and local device-verification tooling
 .gradle/
 .kotlin/
 .idea/
@@ -20,6 +21,9 @@ local.properties
 !.env.example
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.idsig
 keystore.properties
 *.log
 *.pcap

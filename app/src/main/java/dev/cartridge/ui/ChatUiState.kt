@@ -1,10 +1,11 @@
 package dev.cartridge.ui
 
 import dev.cartridge.cartridge.InstalledCartridge
-import dev.cartridge.data.DownloadStatus
-import dev.cartridge.data.catalog.CapabilityInstallProgress
 import dev.cartridge.data.catalog.DependencyPlan
 import dev.cartridge.data.catalog.MirrorPreference
+import dev.cartridge.data.catalog.RemoteRepoResult
+import dev.cartridge.data.download.CapabilityInstallProgress
+import dev.cartridge.data.download.DownloadStatus
 import dev.cartridge.data.modality.DetectedModelProfile
 import dev.cartridge.data.modality.ModelModality
 import dev.cartridge.engine.InferenceBackend
@@ -39,9 +40,17 @@ data class ConversationListItem(
     val updatedAt: Long,
 )
 
+data class RemoteImportState(
+    val loading: Boolean = false,
+    val result: RemoteRepoResult? = null,
+    val reusedHashes: Set<String> = emptySet(),
+    val error: String? = null,
+)
+
 data class ChatUiState(
     val modelLabel: String = "",
     val modelSha256: String = "",
+    val modelBytes: Long = 0,
     val modelReady: Boolean = false,
     val status: String = "",
     val error: String = "",
@@ -74,6 +83,7 @@ data class ChatUiState(
     val mirrorPreference: MirrorPreference = MirrorPreference.AUTO,
     val capabilityPlans: Map<String, DependencyPlan> = emptyMap(),
     val capabilityInstall: CapabilityInstallProgress? = null,
+    val remoteImport: RemoteImportState = RemoteImportState(),
     val modelProfile: DetectedModelProfile = DetectedModelProfile(
         modality = ModelModality.TEXT,
         architecture = null,

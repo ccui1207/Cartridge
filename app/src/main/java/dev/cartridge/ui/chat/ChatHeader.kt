@@ -55,6 +55,8 @@ import java.util.Locale
 internal fun TitleBar(
     modelLabel: String,
     modalityBadge: String?,
+    voiceActive: Boolean,
+    onToggleVoice: (() -> Unit)?,
     onMenu: () -> Unit,
     onSettings: () -> Unit,
     onCapabilities: () -> Unit,
@@ -87,6 +89,16 @@ internal fun TitleBar(
                 color = colors.muted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
+            )
+        }
+        if (onToggleVoice != null) {
+            Text(
+                text = if (voiceActive) "返回文字" else "实时语音模式",
+                modifier = Modifier
+                    .clickable(onClick = onToggleVoice)
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                color = colors.muted,
+                fontSize = 11.sp,
             )
         }
         IconButton(onClick = onSettings) {

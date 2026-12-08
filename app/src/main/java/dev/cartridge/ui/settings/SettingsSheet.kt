@@ -70,7 +70,8 @@ internal fun SettingsSheet(
     onActivateCapability: (String) -> Unit,
     onCancelCapabilityInstall: () -> Unit,
     onSelectMirror: (MirrorPreference) -> Unit,
-    onPasteModelLink: (String) -> Unit,
+    onResolveModelLink: (String) -> Unit,
+    onDownloadResolvedModel: (String, Boolean) -> Unit,
     startOnCapabilities: Boolean = false,
 ) {
     val colors = cartridgeColors()
@@ -152,7 +153,8 @@ internal fun SettingsSheet(
                             onInstall = onInstallCapability,
                             onActivate = onActivateCapability,
                             onCancel = onCancelCapabilityInstall,
-                            onPasteLink = onPasteModelLink,
+                            onResolveLink = onResolveModelLink,
+                            onDownloadModel = onDownloadResolvedModel,
                         )
                     }
                 } else {

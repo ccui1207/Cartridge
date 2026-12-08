@@ -52,16 +52,6 @@ internal object CapabilityCatalog {
         } ?: return null
         return capabilities.firstOrNull { it.baseArtifactId == artifact.id }?.modality
     }
-
-    fun capabilityForLink(url: String): Capability? {
-        val needle = url.substringBefore('?').trimEnd('/')
-        val artifact = artifacts.firstOrNull { item ->
-            item.mirrors.any { it.url.substringBefore('?').trimEnd('/') == needle }
-        } ?: return null
-        return capabilities.firstOrNull {
-            it.baseArtifactId == artifact.id || it.optionalMmprojArtifactId == artifact.id
-        }
-    }
 }
 
 internal fun toArtifact(entry: CatalogEntry): Artifact {

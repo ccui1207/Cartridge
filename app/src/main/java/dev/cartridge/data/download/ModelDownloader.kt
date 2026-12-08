@@ -1,6 +1,9 @@
-package dev.cartridge.data
+package dev.cartridge.data.download
 
 import dev.cartridge.cartridge.sha256
+import dev.cartridge.data.catalog.DownloadMirror
+import dev.cartridge.data.catalog.MirrorPreference
+import dev.cartridge.data.catalog.orderMirrors
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -8,17 +11,8 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 sealed interface DownloadStatus {
     data object Idle : DownloadStatus
@@ -49,7 +43,7 @@ internal class DownloadStream(
     }
 }
 
-internal interface DownloadTransport {
+internal fun interface DownloadTransport {
     fun open(url: String, offset: Long): DownloadStream
 }
 
@@ -119,8 +113,9 @@ internal class HttpDownloadTransport : DownloadTransport {
             setRequestProperty("Accept", "*/*")
             if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
         }
-        val code = connection.responseCode
+        val code: Int
         val stream = try {
+            code = connection.responseCode
             if (code in 200..299) connection.inputStream else connection.errorStream ?: InputStream.nullInputStream()
         } catch (ex: IOException) {
             connection.disconnect()
@@ -153,7 +148,7 @@ internal suspend fun runDownload(
     verifySha: Boolean = true,
 ): DownloadStatus {
     destination.parentFile?.mkdirs()
-    val tmp = File(destination.parentFile, destination.name + ".tmp")
+    val tmp = downloadTempFile(destination)
     var offset = if (tmp.isFile) tmp.length() else 0L
     val startedAt = System.nanoTime()
     try {
@@ -161,6 +156,9 @@ internal suspend fun runDownload(
         transport.open(url, offset).use { stream ->
             if (stream.code == 416) {
                 if (!tmp.isFile) return failed(report, "远端不接受续传")
+                if (!verifySha && (stream.totalLength <= 0L || offset != stream.totalLength)) {
+                    return failed(report, "远端不接受续传")
+                }
             } else if (stream.code != 200 && stream.code != 206) {
                 return failed(report, "下载失败 HTTP ${stream.code}")
             } else {
@@ -187,16 +185,20 @@ internal suspend fun runDownload(
                         downloaded += count
                         val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
                         val speed = if (elapsed > 0.05) ((downloaded - offset) / elapsed).toLong() else 0L
-                        val knownTotal = if (total > 0L) total else downloaded
-                        report(DownloadStatus.Downloading(downloaded, knownTotal, speed))
+                        report(DownloadStatus.Downloading(downloaded, total, speed))
                     }
+                }
+                if (!verifySha && total > 0L && downloaded != total) {
+                    return failed(report, "下载内容长度不完整")
                 }
             }
         }
+        if (isCancelled() || !currentCoroutineContext().isActive) throw CancellationException()
         report(DownloadStatus.Verifying)
         if (!tmp.isFile) return failed(report, "下载内容为空")
         if (verifySha) {
             val actual = sha256(tmp)
+            if (isCancelled() || !currentCoroutineContext().isActive) throw CancellationException()
             if (!actual.equals(expectedSha256, ignoreCase = true)) {
                 tmp.delete()
                 destination.delete()
@@ -242,19 +244,19 @@ internal fun mirrorFailureCanRetry(status: DownloadStatus): Boolean {
 internal suspend fun runMirroredDownload(
     transport: DownloadTransport,
     destination: File,
-    mirrors: List<dev.cartridge.data.catalog.DownloadMirror>,
-    preference: dev.cartridge.data.catalog.MirrorPreference,
+    mirrors: List<DownloadMirror>,
+    preference: MirrorPreference,
     expectedSha256: String,
     fallbackTotal: Long,
     report: (DownloadStatus) -> Unit,
-    onMirror: (dev.cartridge.data.catalog.DownloadMirror) -> Unit = {},
+    onMirror: (DownloadMirror) -> Unit = {},
     isCancelled: () -> Boolean = { false },
     verifySha: Boolean = true,
 ): DownloadStatus {
-    val ordered = dev.cartridge.data.catalog.orderMirrors(mirrors, preference)
+    val ordered = orderMirrors(mirrors, preference)
     if (ordered.isEmpty()) return failed(report, "没有可用的下载源")
     var last: DownloadStatus = DownloadStatus.Error("没有可用的下载源")
-    val tmp = File(destination.parentFile, destination.name + ".tmp")
+    val tmp = downloadTempFile(destination)
     for ((index, mirror) in ordered.withIndex()) {
         if (index > 0 && tmp.isFile) {
             val expected = fallbackTotal
@@ -284,38 +286,5 @@ private fun failed(report: (DownloadStatus) -> Unit, message: String): DownloadS
     return error
 }
 
-internal class ModelDownloader(
-    private val transport: DownloadTransport,
-    private val scope: CoroutineScope,
-) {
-    private val jobs = mutableMapOf<String, Job>()
-    private val _states = MutableStateFlow<Map<String, DownloadStatus>>(emptyMap())
-    val states: StateFlow<Map<String, DownloadStatus>> = _states.asStateFlow()
-
-    fun download(id: String, destination: File, url: String, sha256: String, bytes: Long) {
-        synchronized(jobs) {
-            jobs[id]?.cancel()
-            jobs[id] = scope.launch(Dispatchers.IO) {
-                val self = coroutineContext.job
-                try {
-                    runDownload(transport, destination, url, sha256, bytes, { status ->
-                        _states.update { it + (id to status) }
-                    })
-                } catch (_: CancellationException) {
-                    synchronized(jobs) {
-                        if (jobs[id] === self) {
-                            _states.update { it + (id to DownloadStatus.Idle) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    fun cancel(id: String) {
-        synchronized(jobs) {
-            jobs.remove(id)?.cancel()
-        }
-        _states.update { it + (id to DownloadStatus.Idle) }
-    }
-}
+internal fun downloadTempFile(destination: File): File =
+    File(destination.parentFile, destination.name + ".tmp")

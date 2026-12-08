@@ -3,6 +3,7 @@ package dev.cartridge.ui
 import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import dev.cartridge.data.voice.UnboundRealtimeVoiceController
 
 @Preview(name = "Light", showBackground = true, widthDp = 390, heightDp = 760)
 @Preview(name = "Dark", showBackground = true, widthDp = 390, heightDp = 760, uiMode = Configuration.UI_MODE_NIGHT_YES)
@@ -20,6 +21,8 @@ private fun ChatPreview() {
             telemetry = Telemetry("JSON", 18, 42, 22.4f, 2310f),
             nThreads = 4,
         ),
+        voice = UnboundRealtimeVoiceController(),
+        onRequestListening = {},
         onPickModel = {},
         onImportCartridge = {},
         onMount = {},
@@ -47,6 +50,7 @@ private fun ChatPreview() {
         onActivateCapability = {},
         onCancelCapabilityInstall = {},
         onSelectMirror = {},
-        onPasteModelLink = {},
+        onResolveModelLink = {},
+        onDownloadResolvedModel = { _, _ -> },
     )
 }

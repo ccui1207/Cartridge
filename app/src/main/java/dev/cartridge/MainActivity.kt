@@ -1,8 +1,12 @@
 package dev.cartridge
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
@@ -10,6 +14,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.cartridge.ui.ChatScreen
 import dev.cartridge.ui.ChatViewModel
@@ -24,6 +34,44 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: ChatViewModel = viewModel()
             val state by viewModel.ui.collectAsState()
+            DisposableEffect(viewModel) {
+                val observer = object : DefaultLifecycleObserver {
+                    override fun onStop(owner: LifecycleOwner) = viewModel.voice.stop()
+                }
+                lifecycle.addObserver(observer)
+                onDispose { lifecycle.removeObserver(observer) }
+            }
+            val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                viewModel.voice.startListening()
+            }
+            var notificationPrompted by rememberSaveable { mutableStateOf(false) }
+            var pendingDownload by rememberSaveable { mutableStateOf<String?>(null) }
+            var includeProjection by rememberSaveable { mutableStateOf(false) }
+            fun startDownload(action: String, withProjection: Boolean) {
+                val id = action.substringAfter(':')
+                when (action.substringBefore(':')) {
+                    "catalog" -> viewModel.downloadCatalog(id)
+                    "capability" -> viewModel.installCapability(id)
+                    "remote" -> viewModel.downloadResolvedModel(id, withProjection)
+                }
+            }
+            val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                val action = pendingDownload
+                pendingDownload = null
+                if (action != null) startDownload(action, includeProjection)
+            }
+            fun requestDownload(action: String, withProjection: Boolean = false) {
+                if (Build.VERSION.SDK_INT >= 33 && !notificationPrompted &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPrompted = true
+                    pendingDownload = action
+                    includeProjection = withProjection
+                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    startDownload(action, withProjection)
+                }
+            }
             val pickModel = rememberPicker { uri ->
                 if (uri != null) viewModel.loadModel(uri)
             }
@@ -33,12 +81,20 @@ class MainActivity : ComponentActivity() {
             val pickMmproj = rememberPicker { uri ->
                 if (uri != null) viewModel.loadMmproj(uri)
             }
-            val pickImage = androidx.activity.compose.rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+            val pickImage = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
                 viewModel.onPickerFinished()
                 if (uri != null) viewModel.attachImage(uri)
             }
             ChatScreen(
                 state = state,
+                voice = viewModel.voice,
+                onRequestListening = {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        viewModel.voice.startListening()
+                    } else {
+                        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                },
                 onPickModel = {
                     viewModel.onPickerOpened()
                     pickModel.launch(arrayOf("*/*"))
@@ -71,14 +127,15 @@ class MainActivity : ComponentActivity() {
                 onSelectThreads = viewModel::setThreads,
                 onSelectBackend = viewModel::setBackend,
                 onProbeVulkan = viewModel::probeVulkanDevice,
-                onDownloadCatalog = viewModel::downloadCatalog,
+                onDownloadCatalog = { requestDownload("catalog:$it") },
                 onCancelCatalog = viewModel::cancelCatalog,
                 onMountCatalog = viewModel::mountCatalog,
-                onInstallCapability = viewModel::installCapability,
+                onInstallCapability = { requestDownload("capability:$it") },
                 onActivateCapability = viewModel::activateCapability,
                 onCancelCapabilityInstall = viewModel::cancelCapabilityInstall,
                 onSelectMirror = viewModel::setMirrorPreference,
-                onPasteModelLink = viewModel::downloadPastedLink,
+                onResolveModelLink = viewModel::resolveModelLink,
+                onDownloadResolvedModel = { id, companion -> requestDownload("remote:$id", companion) },
             )
         }
     }
@@ -89,7 +146,7 @@ private fun rememberPicker(
     onResult: (android.net.Uri?) -> Unit,
 ): androidx.activity.result.ActivityResultLauncher<Array<String>> {
     val viewModel: ChatViewModel = viewModel()
-    return androidx.activity.compose.rememberLauncherForActivityResult(
+    return rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         viewModel.onPickerFinished()

@@ -1,5 +1,8 @@
 package dev.cartridge.ui.adaptive
 
+import dev.cartridge.data.voice.UnboundRealtimeVoiceController
+import dev.cartridge.data.voice.VoiceSessionState
+
 import dev.cartridge.data.modality.DetectedModelProfile
 import dev.cartridge.data.modality.ModelModality
 import org.junit.Assert.assertEquals
