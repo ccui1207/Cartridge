@@ -2,12 +2,14 @@ package dev.cartridge.ui.chat
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,126 +30,169 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.cartridge.displayName
 import dev.cartridge.ui.ChatUiState
-import dev.cartridge.ui.Telemetry
-import dev.cartridge.ui.theme.CartridgePalette
+import dev.cartridge.ui.theme.Capsule
 import dev.cartridge.ui.theme.Hairline
 import dev.cartridge.ui.theme.Slot
 import dev.cartridge.ui.theme.cartridgeColors
-import java.util.Locale
+
+internal fun shortModelName(label: String): String {
+    val trimmed = label.trim()
+    if (trimmed.isEmpty()) return "未加载"
+    val file = trimmed.substringAfterLast('/').substringAfterLast('\\')
+    val stem = file.replace(Regex("""(?i)\.gguf$"""), "")
+    val quant = Regex("""(?i)[-_.](?:IQ\d[\w]*|Q\d[\w]*|BF16|F16|F32)$""")
+    return quant.replace(stem, "").ifBlank { stem }
+}
 
 @Composable
 internal fun TitleBar(
-    modelLabel: String,
+    capsuleLabel: String,
     modalityBadge: String?,
-    voiceActive: Boolean,
-    onToggleVoice: (() -> Unit)?,
+    cartridgeLabel: String?,
+    onCartridge: () -> Unit,
+    onMic: () -> Unit,
     onMenu: () -> Unit,
     onSettings: () -> Unit,
     onCapabilities: () -> Unit,
 ) {
     val colors = cartridgeColors()
-    val title = modelLabel.ifBlank { "Cartridge" }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(end = 4.dp, top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onMenu) {
-            Icon(Icons.Filled.Menu, contentDescription = "会话", tint = colors.ink)
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onMenu, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Menu, contentDescription = "会话", tint = colors.ink)
+            }
+            Row(
+                Modifier.weight(1f).padding(end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.Start),
+            ) {
+                HeaderChip(onClick = onCapabilities, modifier = Modifier.widthIn(max = 148.dp)) {
+                    Text(
+                        capsuleLabel,
+                        modifier = Modifier.widthIn(max = 88.dp),
+                        color = colors.ink,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (modalityBadge != null) {
+                        Text(
+                            modalityBadge,
+                            color = colors.muted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+                if (cartridgeLabel != null) {
+                    HeaderChip(onClick = onCartridge, modifier = Modifier.weight(1f)) {
+                        Text(
+                            cartridgeLabel,
+                            color = colors.ink,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            IconButton(onClick = onMic, modifier = Modifier.size(48.dp)) {
+                MicGlyph(tint = colors.ink, description = "导入语音对话模型")
+            }
+            IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Settings, contentDescription = "设置", tint = colors.ink)
+            }
         }
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f).clickable(onClick = onCapabilities),
-            color = colors.ink,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (modalityBadge != null) {
-            Text(
-                text = modalityBadge,
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .border(Hairline, colors.hairline, Slot)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                color = colors.muted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-            )
-        }
-        if (onToggleVoice != null) {
-            Text(
-                text = if (voiceActive) "返回文字" else "实时语音模式",
-                modifier = Modifier
-                    .clickable(onClick = onToggleVoice)
-                    .padding(horizontal = 8.dp, vertical = 12.dp),
-                color = colors.muted,
-                fontSize = 11.sp,
-            )
-        }
-        IconButton(onClick = onSettings) {
-            Icon(Icons.Filled.Settings, contentDescription = "设置", tint = colors.ink)
-        }
+        Box(Modifier.fillMaxWidth().height(Hairline).background(colors.hairline))
     }
 }
 
 @Composable
-internal fun TelemetryBar(telemetry: Telemetry, modifier: Modifier) {
+private fun HeaderChip(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
     val colors = cartridgeColors()
-    val elapsed = if (telemetry.switchMs < 0) "—" else telemetry.switchMs.toString()
-    val ttft = if (telemetry.ttftMs < 0) "—" else telemetry.ttftMs.toString()
-    val speed = if (telemetry.tokensPerSecond <= 0f) {
-        "—"
-    } else {
-        String.format(Locale.US, "%.1f", telemetry.tokensPerSecond)
+    Box(
+        modifier.height(48.dp).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .border(Hairline, colors.hairline, Capsule)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            content = content,
+        )
     }
-    val memory = if (telemetry.memoryMb < 0f) "—" else String.format(Locale.US, "%.0f", telemetry.memoryMb)
-    val line = buildAnnotatedString {
-        withStyle(SpanStyle(color = colors.ink)) { append(telemetry.cartridgeName) }
-        metric(colors, telemetry.backendLabel, "")
-        metric(colors, ttft, "ttft")
-        metric(colors, elapsed, "ms")
-        metric(colors, speed, "tok/s")
-        metric(colors, memory, "MB")
-    }
-    Text(
-        text = line,
-        modifier = modifier
-            .padding(top = 2.dp, bottom = 10.dp)
-            .border(Hairline, colors.hairline, Slot)
-            .background(colors.surface, Slot)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        fontFamily = FontFamily.Monospace,
-        fontSize = 11.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
 }
 
-private fun androidx.compose.ui.text.AnnotatedString.Builder.metric(
-    colors: CartridgePalette,
-    value: String,
-    unit: String,
-) {
-    withStyle(SpanStyle(color = colors.muted)) { append("  ·  ") }
-    withStyle(SpanStyle(color = colors.ink)) { append(value) }
-    withStyle(SpanStyle(color = colors.muted)) { append(" $unit") }
+@Composable
+private fun CartridgeMark(tint: Color) {
+    Canvas(Modifier.size(width = 8.dp, height = 11.dp)) {
+        val stroke = Stroke(1.dp.toPx())
+        drawRoundRect(color = tint, style = stroke, cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()))
+        drawLine(
+            color = tint,
+            start = Offset(size.width * 0.28f, stroke.width),
+            end = Offset(size.width * 0.28f, size.height * 0.36f),
+            strokeWidth = stroke.width,
+        )
+    }
+}
+
+@Composable
+private fun PlusGlyph(tint: Color) {
+    Canvas(Modifier.size(18.dp).semantics { contentDescription = "新建对话" }) {
+        val stroke = 1.4.dp.toPx()
+        drawLine(tint, Offset(size.width / 2f, size.height * 0.18f), Offset(size.width / 2f, size.height * 0.82f), stroke)
+        drawLine(tint, Offset(size.width * 0.18f, size.height / 2f), Offset(size.width * 0.82f, size.height / 2f), stroke)
+    }
+}
+
+@Composable
+private fun MicGlyph(tint: Color, description: String) {
+    Canvas(Modifier.size(18.dp).semantics { contentDescription = description }) {
+        val stroke = Stroke(1.4.dp.toPx())
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(size.width * 0.34f, size.height * 0.06f),
+            size = Size(size.width * 0.32f, size.height * 0.46f),
+            cornerRadius = CornerRadius(size.width * 0.16f, size.width * 0.16f),
+            style = stroke,
+        )
+        drawArc(
+            color = tint,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(size.width * 0.18f, size.height * 0.28f),
+            size = Size(size.width * 0.64f, size.height * 0.40f),
+            style = stroke,
+        )
+        drawLine(tint, Offset(size.width / 2f, size.height * 0.70f), Offset(size.width / 2f, size.height * 0.86f), stroke.width)
+        drawLine(tint, Offset(size.width * 0.32f, size.height * 0.86f), Offset(size.width * 0.68f, size.height * 0.86f), stroke.width)
+    }
 }
 
 @Composable

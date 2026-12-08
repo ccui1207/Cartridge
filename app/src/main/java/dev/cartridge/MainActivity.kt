@@ -27,9 +27,12 @@ import dev.cartridge.ui.ChatViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(0xFFF6F6F7.toInt(), 0xFF0C0C0E.toInt()),
-            navigationBarStyle = SystemBarStyle.auto(0xFFF6F6F7.toInt(), 0xFF0C0C0E.toInt()),
+            statusBarStyle = SystemBarStyle.auto(0xFFFAFAFA.toInt(), 0xFF0B0C0E.toInt()),
+            navigationBarStyle = SystemBarStyle.auto(0xFFFAFAFA.toInt(), 0xFF0B0C0E.toInt()),
         )
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+        }
         super.onCreate(savedInstanceState)
         setContent {
             val viewModel: ChatViewModel = viewModel()
@@ -136,6 +139,7 @@ class MainActivity : ComponentActivity() {
                 onSelectMirror = viewModel::setMirrorPreference,
                 onResolveModelLink = viewModel::resolveModelLink,
                 onDownloadResolvedModel = { id, companion -> requestDownload("remote:$id", companion) },
+                onDeleteCartridge = viewModel::deleteCartridge,
             )
         }
     }

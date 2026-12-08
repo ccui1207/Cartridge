@@ -90,6 +90,14 @@ internal class ModelFiles(private val files: File, private val resolver: Content
 
     fun installCartridge(archive: File): InstalledCartridge = CartridgeArchive.install(archive, cartridges)
 
+    fun removeCartridge(id: String): Boolean {
+        if (!id.matches(Regex("[A-Za-z0-9._-]{1,64}"))) return false
+        val dir = File(cartridges, id)
+        val parent = dir.parentFile ?: return false
+        if (parent.absolutePath != cartridges.absolutePath || !dir.isDirectory) return false
+        return dir.deleteRecursively()
+    }
+
     fun installLocalCartridge(archive: File, baseHash: String): InstalledCartridge {
         val manifest = CartridgeArchive.peekManifest(archive)
         if (!manifest.baseModelSha256.equals(baseHash, ignoreCase = true)) {

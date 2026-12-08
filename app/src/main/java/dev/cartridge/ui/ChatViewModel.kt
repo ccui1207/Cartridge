@@ -809,6 +809,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun eject() = selectCartridge(null)
 
+    fun deleteCartridge(id: String) {
+        if (!id.matches(Regex("[A-Za-z0-9._-]{1,64}"))) return
+        val state = uiState.value
+        if (!state.modelReady || state.busy || state.generating) return
+        viewModelScope.launch(Dispatchers.IO) {
+            gate.withLock {
+                try {
+                    if (uiState.value.mountedId == id) {
+                        val elapsed = mountNative(null)
+                        showSwitch(null, elapsed)
+                    }
+                    models.removeCartridge(id)
+                    val next = models.installedCartridges(uiState.value.modelSha256)
+                    uiState.update { it.copy(cartridges = next) }
+                } catch (ex: Exception) {
+                    if (ex is CancellationException) throw ex
+                    uiState.update { it.copy(busy = false, status = "", error = ex.message ?: "无法删除卡带") }
+                }
+            }
+        }
+    }
+
     private fun selectCartridge(id: String?) {
         val state = uiState.value
         if (!state.modelReady || state.busy) return

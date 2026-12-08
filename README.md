@@ -13,9 +13,9 @@
 ## Demo & Screenshots
 
 <!-- Replace the image paths below after adding your screenshots to docs/ -->
-| Chat & Cartridge Hot-Swap | Settings | Recommended Models |
+| Chat | Settings | Model hub |
 | :---: | :---: | :---: |
-| ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) | ![Model catalog](docs/screenshot-catalog.png) |
+| ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) | ![Model hub](docs/screenshot-catalog.png) |
 
 ---
 
@@ -32,13 +32,13 @@ Running multiple specialized LLMs on mobile typically requires reloading multi-g
   * **Session-Linked Cartridges**: Multi-turn chat history persisted locally via Room; switching sessions automatically hot-swaps to the session's bound cartridge.
   * **Cold-Start Restoration**: Automatically restores the last used base model, `mmproj.gguf`, and active cartridge on app launch.
   * **Custom Cartridge Naming**: Local alias overrides stored independently without modifying `.cartridge` archives or breaking checksums.
-  * **Optional On-Demand Web Search**: Offline by default. When toggled on per query, fetches concise snippets via **Tavily** or a self-hosted **SearXNG** instance.
+  * **Optional Web Search**: Offline by default. The **WEB SEARCH** switch in Settings fetches concise snippets via **Tavily** or a self-hosted **SearXNG** instance before a reply.
 * **Same-Session KV Reuse** — Later turns reuse the matching KV prefix and prefill the remaining tokens. Trimming the chat history can shorten the reusable prefix. The telemetry capsule shows time to first token.
 * **CPU Thread Choice** — Settings offers 2, 4, 6, or 8 threads. Changing the thread count rebuilds `llama_context` and leaves the mapped base weights in place.
-* **Vulkan GPU Backend (Beta)** — CPU is the default. On supported builds and devices, select **Vulkan (Beta)** in **Settings → Base Model → Backend**. The vision projector runs on CPU with either inference backend.
-* **Model Hub** — Import public ModelScope or Hugging Face repository links and GGUF file links. A matching `mmproj` is selected by default when available. Downloads continue in the background through Android's `dataSync` foreground service, with progress and a cancel action in the notification.
+* **Vulkan GPU Backend (Beta)** — CPU is the default. On supported builds and devices, Settings offers **CPU** and **Vulkan Beta** side by side. The vision projector runs on CPU with either inference backend.
+* **Model Hub** — Open it from the model name in the header. Import a local `.gguf`, choose the download order (**Auto**, **ModelScope**, or **HF**), or paste a public ModelScope / Hugging Face link. A matching `mmproj` is selected by default when a link provides one. Downloads continue in the background through Android's `dataSync` foreground service, with progress and a cancel action in the notification.
 * **Current Model** — The `CURRENT MODEL` card shows the active base, modality, size, SHA-256 prefix, and mounted cartridge. Catalog reuse requires an exact SHA-256 match. The hub supports single-file GGUF imports only.
-* **Realtime Voice Stage** — Open it from the chat header for live captions, streaming speech playback, and manual interruption. On-device ASR requires an available system offline speech pack for the selected language. When unavailable, Cartridge falls back to the system ASR, which may need Internet access. Playback uses an installed local TTS voice.
+* **Realtime Voice Stage** — The header microphone imports a voice model. When the loaded model is already a realtime voice model, the same button opens the stage for live captions, streaming speech playback, and manual interruption. On-device ASR requires an available system offline speech pack for the selected language. When unavailable, Cartridge falls back to the system ASR, which may need Internet access. Playback uses an installed local TTS voice.
 
 ---
 
@@ -111,16 +111,16 @@ python3 scripts/pack_cartridge.py \
   --output dist/json-extractor.cartridge
 ```
 
-The packer needs Python 3.11 or later. Load the base model and any matching `mmproj` separately in Settings.
+The packer needs Python 3.11 or later. Load the base model and any matching `mmproj` from the model hub.
 
 ---
 
 ## Quick Start
 
 1. Download [Cartridge-0.3.0-debug.apk](https://github.com/ccui1207/Cartridge/releases/download/v0.3.0/Cartridge-0.3.0-debug.apk) from [Releases](https://github.com/ccui1207/Cartridge/releases) and install it on an `arm64-v8a` Android device.
-2. Open **Settings** (top-right gear icon) and select a local `.gguf` base model.
-3. *(Optional)* Load a matching `mmproj.gguf` file under **Vision (mmproj)** to enable image input.
-4. Import a `.cartridge` archive under **Cartridges** and tap any slot in the top bar to hot-swap.
+2. Tap the model name in the header to open the model hub, then import a local `.gguf` or a ModelScope / Hugging Face link.
+3. *(Optional)* Load a matching `mmproj.gguf` from the same hub to enable image input.
+4. After a base model is loaded, the header shows a cartridge chip. Tap it to import a `.cartridge` and hot-swap adapters. The gear opens Settings, which keeps three controls: CPU / Vulkan, thread count, and web search.
 
 ---
 
@@ -173,7 +173,7 @@ The same values can be written in untracked `local.properties` as `cartridge.key
 │   └── java/.../
 │       ├── data/            # Room DB, ModelFiles, ChatImageStore, SessionRestore
 │       ├── search/          # Optional Tavily & SearXNG client
-│       └── ui/              # Jetpack Compose UI (chat/, drawer/, settings/, theme/)
+│       └── ui/              # Jetpack Compose UI (chat/, catalog/, adaptive/, markdown/, drawer/, settings/, theme/)
 ├── cpp/                     # Core C++ LlamaEngine (mmap base, LoRA swap, GBNF, mtmd)
 ├── scripts/
 │   └── pack_cartridge.py    # CLI packager with automatic base SHA-256 binding
