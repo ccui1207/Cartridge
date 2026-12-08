@@ -54,6 +54,6 @@ internal fun cartridgeDatabase(context: Context): CartridgeDatabase {
             context.applicationContext,
             CartridgeDatabase::class.java,
             "cartridge.db",
-        ).addMigrations(MIGRATION_1_2).build().also { database = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { database = it }
     }
 }

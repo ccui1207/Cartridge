@@ -1,6 +1,7 @@
 package dev.cartridge.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -54,6 +55,67 @@ class ConversationStoreTest {
         assertNull(store.session(newer))
         assertTrue(store.messages(newer).isEmpty())
         assertEquals(listOf(older), store.listSessions().map { it.id })
+    }
+
+    @Test
+    fun migratingVersionTwoPreservesExistingReplyAndSources() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "trial-migration.db"
+        context.deleteDatabase(name)
+        val path = context.getDatabasePath(name)
+        path.parentFile!!.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(path, null).use { old ->
+            old.execSQL("CREATE TABLE sessions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, cartridge_id TEXT, updated_at INTEGER NOT NULL)")
+            old.execSQL("""
+                CREATE TABLE messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    session_id INTEGER NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    image_path TEXT,
+                    created_at INTEGER NOT NULL,
+                    sources_json TEXT,
+                    FOREIGN KEY(session_id) REFERENCES sessions(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+            """.trimIndent())
+            old.execSQL("CREATE INDEX index_messages_session_id ON messages (session_id)")
+            old.execSQL("INSERT INTO sessions (id, title, updated_at) VALUES (1, '旧会话', 1)")
+            old.execSQL("INSERT INTO messages (session_id, role, content, created_at, sources_json) VALUES (1, 'assistant', '旧回复', 2, '[]')")
+            old.version = 2
+        }
+
+        val migrated = Room.databaseBuilder(context, CartridgeDatabase::class.java, name)
+            .addMigrations(MIGRATION_2_3)
+            .build()
+        try {
+            val reply = migrated.conversations().messages(1).single()
+            assertEquals("旧回复", reply.content)
+            assertEquals("[]", reply.sourcesJson)
+            assertNull(reply.trialTaskId)
+        } finally {
+            migrated.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun updatingReplyContentKeepsTheRecordedTrialTask() = runBlocking {
+        val session = store.insertSession(SessionEntity(title = "trial", cartridgeId = null, updatedAt = 1))
+        val reply = store.insertMessage(
+            MessageEntity(
+                sessionId = session,
+                role = "assistant",
+                content = "",
+                imagePath = null,
+                createdAt = 2,
+                trialTaskId = "inspection",
+            ),
+        )
+        store.updateContent(reply, "生成中断", null)
+
+        val stored = store.messages(session).single()
+        assertEquals("生成中断", stored.content)
+        assertEquals("inspection", stored.trialTaskId)
     }
 
     @Test

@@ -4,7 +4,6 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
 import dev.cartridge.cartridge.CartridgeArchive
-import dev.cartridge.cartridge.CartridgeFormatException
 import dev.cartridge.cartridge.InstalledCartridge
 import dev.cartridge.cartridge.sha256
 import java.io.File
@@ -78,17 +77,10 @@ internal class ModelFiles(private val files: File, private val resolver: Content
         }
     }
 
-    fun prepareCartridgeImport(uri: Uri, archive: File, baseHash: String): String {
+    fun copyCartridgeImport(uri: Uri, archive: File) {
         archive.parentFile?.mkdirs()
         copy(uri, archive)
-        val manifest = CartridgeArchive.peekManifest(archive)
-        if (!manifest.baseModelSha256.equals(baseHash, ignoreCase = true)) {
-            throw CartridgeFormatException("卡带要求的基座 SHA-256 与当前模型不一致")
-        }
-        return manifest.id
     }
-
-    fun installCartridge(archive: File): InstalledCartridge = CartridgeArchive.install(archive, cartridges)
 
     fun removeCartridge(id: String): Boolean {
         if (!id.matches(Regex("[A-Za-z0-9._-]{1,64}"))) return false
@@ -98,13 +90,18 @@ internal class ModelFiles(private val files: File, private val resolver: Content
         return dir.deleteRecursively()
     }
 
-    fun installLocalCartridge(archive: File, baseHash: String): InstalledCartridge {
-        val manifest = CartridgeArchive.peekManifest(archive)
-        if (!manifest.baseModelSha256.equals(baseHash, ignoreCase = true)) {
-            throw CartridgeFormatException("卡带要求的基座 SHA-256 与当前模型不一致")
-        }
-        return CartridgeArchive.install(archive, cartridges)
-    }
+    fun replaceCartridge(
+        archive: File,
+        baseHash: String,
+        previouslyMounted: InstalledCartridge?,
+        mount: (InstalledCartridge?) -> Unit,
+    ): InstalledCartridge = dev.cartridge.cartridge.CartridgeReplacement.replace(
+        archive,
+        cartridges,
+        baseHash,
+        previouslyMounted,
+        mount,
+    )
 }
 
 internal class ProjectionImport(val destination: File, val partial: File) {

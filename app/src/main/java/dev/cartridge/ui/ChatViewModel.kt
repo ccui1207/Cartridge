@@ -193,8 +193,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             downloads.progress.collect { progress ->
-                uiState.update { it.copy(capabilityInstall = progress) }
-                if (progress?.done == true) updateCapabilityPlans()
+                uiState.update { state ->
+                    state.copy(
+                        capabilityInstall = progress,
+                        error = progress?.error ?: state.error,
+                    )
+                }
+                if (progress?.done == true && progress.error == null) {
+                    updateCapabilityPlans()
+                    val trialBase = progress.capabilityId == dev.cartridge.ui.trial.TrialTasks.BASE_CAPABILITY
+                    val loaded = uiState.value.modelSha256.equals(
+                        dev.cartridge.ui.trial.TrialTasks.baseSha256(),
+                        ignoreCase = true,
+                    )
+                    if (trialBase && !loaded) activateCapability(progress.capabilityId)
+                }
             }
         }
         viewModelScope.launch {
@@ -418,23 +431,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             gate.withLock {
                 models.withCartridgeImport { archive ->
-                    var unloadedActive = false
                     try {
-                        val id = models.prepareCartridgeImport(uri, archive, hash)
-                        uiState.value.cartridges.firstOrNull { it.manifest.id == id }?.let { previous ->
-                            NativeEngine.unloadLora(previous.adapterPath)
-                            unloadedActive = uiState.value.mountedId == previous.manifest.id
-                        }
-                        val installed = models.installCartridge(archive)
-                        val elapsed = mountNative(installed)
-                        val cartridges = uiState.value.cartridges.filterNot { it.manifest.id == installed.manifest.id } + installed
-                        showSwitch(installed, elapsed, cartridges)
+                        models.copyCartridgeImport(uri, archive)
+                        installAndMountCartridge(archive)
                     } catch (ex: Exception) {
                         if (ex is CancellationException) throw ex
-                        if (unloadedActive) {
-                            NativeEngine.releaseAll()
-                            showSwitch(null, -1, models.installedCartridges(hash))
-                        }
                         uiState.update { it.copy(busy = false, status = "", error = ex.message ?: "卡带导入失败") }
                     }
                 }
@@ -463,10 +464,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         val active = sessions.readCapability()?.let(CapabilityCatalog::capability)
         uiState.update {
+            val keepTrial = dev.cartridge.ui.trial.TrialTasks.tasks.any { task -> task.prompt == it.capabilityPrompt }
             it.copy(
                 capabilityPlans = plans,
                 mirrorPreference = sessions.readMirror(),
-                capabilityPrompt = active?.defaultSystemPrompt.orEmpty(),
+                capabilityPrompt = if (keepTrial) it.capabilityPrompt else active?.defaultSystemPrompt.orEmpty(),
             )
         }
     }
@@ -634,11 +636,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val cartridgeArtifact = capability.cartridgeArtifactId?.let(CapabilityCatalog::artifact)
                     if (cartridgeArtifact != null) {
                         val file = verified.getValue(cartridgeArtifact.id)
-                        val installed = models.installLocalCartridge(file, uiState.value.modelSha256)
-                        val elapsed = mountNative(installed)
-                        val cartridges = uiState.value.cartridges
-                            .filterNot { it.manifest.id == installed.manifest.id } + installed
-                        showSwitch(installed, elapsed, cartridges)
+                        installAndMountCartridge(file)
                     } else if (uiState.value.mountedId != null) {
                         val elapsed = mountNative(null)
                         showSwitch(null, elapsed)
@@ -708,13 +706,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 it.copy(busy = false, status = "", mmprojReady = true, mmprojLabel = file.name)
                             }
                         }
-                        CatalogKind.CARTRIDGE -> {
-                            val installed = models.installLocalCartridge(file, uiState.value.modelSha256)
-                            val elapsed = mountNative(installed)
-                            val cartridges = uiState.value.cartridges
-                                .filterNot { it.manifest.id == installed.manifest.id } + installed
-                            showSwitch(installed, elapsed, cartridges)
-                        }
+                        CatalogKind.CARTRIDGE -> installAndMountCartridge(file)
                     }
                 } catch (ex: Exception) {
                     if (ex is CancellationException) throw ex
@@ -808,6 +800,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun mount(id: String) = selectCartridge(id)
 
     fun eject() = selectCartridge(null)
+
+    fun beginTrial() {
+        val id = dev.cartridge.ui.trial.TrialTasks.BASE_CAPABILITY
+        uiState.update { it.copy(error = "") }
+        refreshCapabilities()
+        val plan = uiState.value.capabilityPlans[id]
+        if (plan != null && plan.missingArtifacts.isEmpty()) activateCapability(id) else installCapability(id)
+    }
+
+    fun applyTrialExample(taskId: String) {
+        val task = dev.cartridge.ui.trial.TrialTasks.task(taskId) ?: return
+        uiState.update { it.copy(capabilityPrompt = task.prompt, draft = task.example, error = "") }
+    }
 
     fun deleteCartridge(id: String) {
         if (!id.matches(Regex("[A-Za-z0-9._-]{1,64}"))) return
@@ -1040,6 +1045,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return null
         }
         val cartridge = snapshot.cartridges.firstOrNull { it.manifest.id == snapshot.mountedId }
+        val systemPrompt = cartridge?.manifest?.systemPrompt?.takeIf { it.isNotBlank() }
+            ?: snapshot.capabilityPrompt
+        val trialTaskId = if (cartridge == null && dev.cartridge.ui.trial.showsTrialTasks(true, snapshot.modelSha256)) {
+            dev.cartridge.ui.trial.TrialTasks.tasks.firstOrNull { it.prompt == systemPrompt }?.id
+        } else {
+            null
+        }
         val storedImage = image?.let(images::keep)
         val history = snapshot.messages + ChatMessage("user", text, storedImage)
         val generationId = ++runId
@@ -1053,7 +1065,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 hint = "",
                 status = opening,
                 generating = true,
-                messages = history + ChatMessage("assistant", ""),
+                messages = history + ChatMessage("assistant", "", trialTaskId = trialTaskId),
                 telemetry = it.telemetry.copy(ttftMs = -1),
             )
         }
@@ -1099,14 +1111,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             content = "",
                             imagePath = null,
                             createdAt = now + 1,
+                            trialTaskId = trialTaskId,
                         ),
                     )
                     conversations.touch(sessionId, now)
                     publishConversations()
                     val plan = planPrompt(
                         history.map { ContextMessage(it.role, it.text, it.imagePath) },
-                        cartridge?.manifest?.systemPrompt?.takeIf { it.isNotBlank() }
-                            ?: snapshot.capabilityPrompt,
+                        systemPrompt,
                         maxChars = 1800,
                         maxRounds = 3,
                     )
@@ -1175,7 +1187,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 } catch (ex: Exception) {
                     if (ex is CancellationException) throw ex
-                    failure = ex.message ?: "生成失败"
+                    val raw = ex.message ?: "生成失败"
+                    failure = if (dev.cartridge.ui.trial.showsTrialTasks(snapshot.modelReady, snapshot.modelSha256)) {
+                        dev.cartridge.ui.trial.trialFailureHint(raw)
+                    } else {
+                        raw
+                    }
                     if (runId == generationId) uiState.update { it.copy(error = failure.orEmpty()) }
                 } finally {
                     if (assistantId != 0L) {
@@ -1456,6 +1473,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 text = entity.content,
                 imagePath = images.resolve(entity.imagePath),
                 sources = decodeSources(entity.sourcesJson),
+                trialTaskId = entity.trialTaskId,
             )
         }
         val installed = session.cartridgeId?.let { id ->
@@ -1514,6 +1532,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             state.copy(messages = messages, status = "", telemetry = state.telemetry.copy(ttftMs = ttft))
         }
         return true
+    }
+
+    private fun installAndMountCartridge(archive: File) {
+        val state = uiState.value
+        val previouslyMounted = state.cartridges.firstOrNull { it.manifest.id == state.mountedId }
+        var elapsed = -1L
+        val installed = models.replaceCartridge(
+            archive = archive,
+            baseHash = state.modelSha256,
+            previouslyMounted = previouslyMounted,
+            mount = { elapsed = mountNative(it) },
+        )
+        showSwitch(installed, elapsed, models.installedCartridges(state.modelSha256))
     }
 
     private fun mountNative(cartridge: InstalledCartridge?): Long = NativeEngine.switchCartridge(
