@@ -23,7 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.data.CatalogEntry
-import dev.cartridge.data.DownloadStatus
+import dev.cartridge.data.download.DownloadStatus
 import dev.cartridge.data.catalogBadge
 import dev.cartridge.data.formatBytes
 import dev.cartridge.data.formatMemory

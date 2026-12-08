@@ -11,10 +11,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -25,9 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.data.catalog.ArtifactType
 import dev.cartridge.data.catalog.MirrorPreference
+import dev.cartridge.data.voice.RealtimeVoiceController
 import dev.cartridge.ui.adaptive.MmprojGuide
 import dev.cartridge.ui.adaptive.RealtimeVoiceStage
-import dev.cartridge.ui.adaptive.UnboundRealtimeVoiceController
 import dev.cartridge.ui.adaptive.modalityBadge
 import dev.cartridge.ui.adaptive.showsImageCapture
 import dev.cartridge.ui.adaptive.showsMmprojGuide
@@ -49,6 +49,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChatScreen(
     state: ChatUiState,
+    voice: RealtimeVoiceController,
+    onRequestListening: () -> Unit,
     onPickModel: () -> Unit,
     onImportCartridge: () -> Unit,
     onMount: (String) -> Unit,
@@ -76,7 +78,8 @@ fun ChatScreen(
     onActivateCapability: (String) -> Unit,
     onCancelCapabilityInstall: () -> Unit,
     onSelectMirror: (MirrorPreference) -> Unit,
-    onPasteModelLink: (String) -> Unit,
+    onResolveModelLink: (String) -> Unit,
+    onDownloadResolvedModel: (String, Boolean) -> Unit,
 ) {
     CartridgeTheme {
         val colors = cartridgeColors()
@@ -88,7 +91,11 @@ fun ChatScreen(
             if (settingsOpen) onProbeVulkan()
         }
         var renameId by rememberSaveable { mutableStateOf<String?>(null) }
-        val voice = remember { UnboundRealtimeVoiceController() }
+        var voiceOverride by rememberSaveable(state.modelSha256) { mutableStateOf<Boolean?>(null) }
+        val voiceVisible = state.modelReady && (voiceOverride ?: showsVoiceStage(state.modelProfile))
+        LaunchedEffect(state.busy) {
+            if (state.busy) voice.stop()
+        }
         val badge = if (state.modelReady) modalityBadge(state.modelProfile.modality) else null
         val visionPlan = state.capabilityPlans["vision"]
         val offerMmprojDownload = showsMmprojGuide(state.modelProfile) &&
@@ -101,10 +108,12 @@ fun ChatScreen(
                 SessionDrawer(
                     state = state,
                     onNewConversation = {
+                        voice.stop()
                         scope.launch { drawerState.close() }
                         onNewConversation()
                     },
                     onOpenConversation = { id ->
+                        voice.stop()
                         scope.launch { drawerState.close() }
                         onOpenConversation(id)
                     },
@@ -120,6 +129,10 @@ fun ChatScreen(
                     TitleBar(
                         modelLabel = if (state.modelReady) state.modelLabel else "",
                         modalityBadge = badge,
+                        voiceActive = voiceVisible,
+                        onToggleVoice = if (state.modelReady && !state.busy) {
+                            { voiceOverride = !voiceVisible }
+                        } else null,
                         onMenu = { scope.launch { drawerState.open() } },
                         onSettings = {
                             openCapabilities = false
@@ -135,8 +148,8 @@ fun ChatScreen(
                         CartridgeRow(
                             state = state,
                             onImportCartridge = onImportCartridge,
-                            onMount = onMount,
-                            onEject = onEject,
+                            onMount = { voice.stop(); onMount(it) },
+                            onEject = { voice.stop(); onEject() },
                             onRename = { renameId = it },
                         )
                     }
@@ -169,11 +182,18 @@ fun ChatScreen(
                     }
                     if (!state.modelReady) {
                         ModelGate(state, Modifier.weight(1f))
-                    } else if (showsVoiceStage(state.modelProfile)) {
-                        RealtimeVoiceStage(voice, Modifier.weight(1f)) {
+                    } else if (voiceVisible) {
+                        DisposableEffect(voice) { onDispose { voice.stop() } }
+                        RealtimeVoiceStage(
+                            voice, Modifier.weight(1f), onRequestListening,
+                            onReturnToText = { voiceOverride = false },
+                        ) {
                             Transcript(state, Modifier.fillMaxSize())
                         }
-                        Composer(state, onDraft, onSend, onStop, onPickImage, onClearImage, imageEnabled = false) {
+                        Composer(
+                            state, onDraft, { voice.stop(); onSend() }, { voice.stop(); onStop() },
+                            onPickImage, onClearImage, imageEnabled = false,
+                        ) {
                             if (!onToggleSearch()) settingsOpen = true
                         }
                     } else {
@@ -227,7 +247,8 @@ fun ChatScreen(
                     onActivateCapability = onActivateCapability,
                     onCancelCapabilityInstall = onCancelCapabilityInstall,
                     onSelectMirror = onSelectMirror,
-                    onPasteModelLink = onPasteModelLink,
+                    onResolveModelLink = onResolveModelLink,
+                    onDownloadResolvedModel = onDownloadResolvedModel,
                     startOnCapabilities = openCapabilities,
                 )
             }

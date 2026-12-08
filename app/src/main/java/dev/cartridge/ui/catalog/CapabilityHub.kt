@@ -3,10 +3,8 @@ package dev.cartridge.ui.catalog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,9 +27,7 @@ import androidx.compose.ui.unit.sp
 import dev.cartridge.data.catalog.ArtifactAvailability
 import dev.cartridge.data.catalog.Capability
 import dev.cartridge.data.catalog.CapabilityCatalog
-import dev.cartridge.data.catalog.CapabilityInstallProgress
 import dev.cartridge.data.catalog.CapabilityInstallStatus
-import dev.cartridge.data.catalog.CapabilityInstaller
 import dev.cartridge.data.catalog.DependencyPlan
 import dev.cartridge.data.modality.ModelModality
 import dev.cartridge.data.catalog.capabilityStatusText
@@ -52,12 +47,15 @@ internal fun CapabilityHub(
     onInstall: (String) -> Unit,
     onActivate: (String) -> Unit,
     onCancel: () -> Unit,
-    onPasteLink: (String) -> Unit,
+    onResolveLink: (String) -> Unit,
+    onDownloadModel: (String, Boolean) -> Unit,
 ) {
     val colors = cartridgeColors()
-    var link by rememberSaveable { mutableStateOf("") }
-    val remote = state.capabilityInstall?.takeIf { it.capabilityId == CapabilityInstaller.REMOTE_ID }
     Column(Modifier.fillMaxWidth()) {
+        CurrentModelCard(state)
+        Spacer(Modifier.height(12.dp))
+        RemoteModelImport(state, onResolveLink, onDownloadModel, onCancel)
+        Spacer(Modifier.height(16.dp))
         listOf(
             ModelModality.TEXT to "纯文本",
             ModelModality.MULTIMODAL_VISION to "视觉",
@@ -85,51 +83,6 @@ internal fun CapabilityHub(
                 Spacer(Modifier.height(12.dp))
             }
         }
-        Text(
-            "粘贴链接",
-            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-            color = colors.muted,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicTextField(
-                value = link,
-                onValueChange = { link = it },
-                modifier = Modifier
-                    .weight(1f)
-                    .border(Hairline, colors.hairline, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                textStyle = androidx.compose.ui.text.TextStyle(color = colors.ink, fontSize = 13.sp),
-                cursorBrush = SolidColor(colors.ink),
-                singleLine = true,
-                decorationBox = { inner ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (link.isEmpty()) {
-                            Text("ModelScope / Hugging Face .gguf", color = colors.muted, fontSize = 13.sp)
-                        }
-                        inner()
-                    }
-                },
-            )
-            CompactAction("拉取", enabled = link.isNotBlank(), inverse = true, onClick = { onPasteLink(link.trim()) })
-        }
-        if (remote != null && remote.error == null && !remote.done) {
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${remote.percent}%  ${remote.mirrorLabel}",
-                    modifier = Modifier.weight(1f),
-                    color = colors.muted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                )
-                CompactAction("取消", enabled = true, onClick = onCancel)
-            }
-        }
-        val remoteError = remote?.error
-        if (remoteError != null) {
-            Text(remoteError, modifier = Modifier.padding(top = 6.dp), color = Warn, fontSize = 12.sp)
-        }
     }
 }
 
@@ -147,7 +100,6 @@ private fun CapabilityCard(
     val install = state.capabilityInstall?.takeIf { it.capabilityId == capability.id }
     var confirm by rememberSaveable(capability.id) { mutableStateOf(false) }
     var details by rememberSaveable(capability.id) { mutableStateOf(false) }
-    val coming = capability.availability == ArtifactAvailability.COMING_SOON
     Column(
         Modifier
             .fillMaxWidth()
@@ -175,7 +127,7 @@ private fun CapabilityCard(
         if (install?.error != null) {
             Text(install.error, modifier = Modifier.padding(top = 6.dp), color = Warn, fontSize = 12.sp)
         }
-        if (confirm && plan != null && !coming) {
+        if (confirm && plan != null) {
             InstallConfirm(capability, plan, onConfirm = {
                 confirm = false
                 onInstall()
@@ -205,7 +157,6 @@ private fun CapabilityCard(
                     )
                     CompactAction("取消", enabled = true, onClick = onCancel)
                 }
-                coming -> CompactAction("即将推出", enabled = false, onClick = {})
                 active -> CompactAction("使用中", enabled = false, onClick = {})
                 plan?.status == CapabilityInstallStatus.INSTALLED -> CompactAction(
                     "切换",

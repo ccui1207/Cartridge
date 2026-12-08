@@ -2,10 +2,14 @@ package dev.cartridge.ui
 
 import android.app.Application
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import dev.cartridge.cartridge.InstalledCartridge
 import dev.cartridge.cartridge.decodeCartridgeNames
@@ -19,27 +23,29 @@ import dev.cartridge.data.CatalogKind
 import dev.cartridge.data.CatalogRepository
 import dev.cartridge.data.ChatImageStore
 import dev.cartridge.data.ConversationStore
-import dev.cartridge.data.HttpDownloadTransport
-import dev.cartridge.data.ModelDownloader
-import dev.cartridge.data.catalog.ArtifactAvailability
-import dev.cartridge.data.catalog.CapabilityCatalog
-import dev.cartridge.data.catalog.CapabilityInstaller
-import dev.cartridge.data.catalog.LocalArtifactRegistry
-import dev.cartridge.data.catalog.MirrorPreference
-import dev.cartridge.data.catalog.SwitchMode
-import dev.cartridge.data.catalog.determineSwitchMode
-import dev.cartridge.data.catalog.parseModelLink
-import dev.cartridge.data.catalog.resolve
-import dev.cartridge.data.modality.GgufHeaderInspector
-import dev.cartridge.data.modality.detectModelModality
-import dev.cartridge.data.catalogDestination
-import dev.cartridge.data.installedCatalogIds
 import dev.cartridge.data.MessageEntity
 import dev.cartridge.data.ModelFiles
 import dev.cartridge.data.RestoredSession
 import dev.cartridge.data.SessionEntity
 import dev.cartridge.data.SessionPreferences
 import dev.cartridge.data.cartridgeDatabase
+import dev.cartridge.data.catalog.ArtifactAvailability
+import dev.cartridge.data.catalog.ArtifactType
+import dev.cartridge.data.catalog.CapabilityCatalog
+import dev.cartridge.data.catalog.MirrorPreference
+import dev.cartridge.data.catalog.RemoteRepoResolver
+import dev.cartridge.data.catalog.SwitchMode
+import dev.cartridge.data.catalog.determineSwitchMode
+import dev.cartridge.data.catalog.resolve
+import dev.cartridge.data.catalogDestination
+import dev.cartridge.data.download.DownloadCoordinator
+import dev.cartridge.data.installedCatalogIds
+import dev.cartridge.data.modality.GgufHeaderInspector
+import dev.cartridge.data.modality.detectModelModality
+import dev.cartridge.data.voice.AndroidRealtimeVoiceController
+import dev.cartridge.data.voice.AndroidSpeechInputEngine
+import dev.cartridge.data.voice.AndroidTtsOutputEngine
+import dev.cartridge.data.voice.VoiceLanguageModel
 import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.engine.NativeEngine
 import dev.cartridge.engine.VulkanDeviceInfo
@@ -67,6 +73,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val models = ModelFiles(application.filesDir, application.contentResolver)
@@ -76,11 +83,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val conversations = ConversationStore(cartridgeDatabase(application).conversations(), application.filesDir)
     private var names: Map<String, String> = decodeCartridgeNames(sessions.readNames())
     private var activeSessionId: Long? = null
-    private var runId = 0L
+    @Volatile private var runId = 0L
     private val webSearch = WebSearchRepository()
-    private val artifactRegistry = LocalArtifactRegistry()
-    private val downloader = ModelDownloader(HttpDownloadTransport(), viewModelScope)
-    private val capabilityInstaller = CapabilityInstaller(HttpDownloadTransport(), viewModelScope, artifactRegistry)
+    private val downloads = DownloadCoordinator.get(application)
+    private val artifactRegistry = downloads.registry
+    private val repoResolver = RemoteRepoResolver()
+    private var repoResolution: Job? = null
+    private var catalogVerification: Job? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val bootBackend = bootInferenceBackend(sessions.readBackend(), sessions.vulkanInitPending()).also { boot ->
         if (boot.notice != null) {
             sessions.saveBackend(InferenceBackend.CPU)
@@ -108,6 +118,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ),
     )
     private var generation: Job? = null
+    private var voiceRequest: Job? = null
+    private var voiceGeneration: Job? = null
+    @Volatile private var voiceTurn = 0L
     private var activeBase: File? = null
     private var profileKey = "\u0000"
     private var profileTicket = 0
@@ -117,8 +130,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     val ui: StateFlow<ChatUiState> = uiState.asStateFlow()
 
+    val voice = AndroidRealtimeVoiceController(
+        AndroidSpeechInputEngine(application),
+        AndroidTtsOutputEngine(application),
+        { application.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED },
+        object : VoiceLanguageModel {
+            override fun generate(text: String, listener: VoiceLanguageModel.Listener) {
+                val request = ++voiceTurn
+                voiceRequest?.cancel()
+                voiceRequest = viewModelScope.launch {
+                    // A barge-in may collect the next utterance while Room saves the interrupted turn.
+                    generation?.join()
+                    if (request != voiceTurn) return@launch
+                    voiceGeneration = sendTurn(text, listener, request)
+                    if (voiceGeneration == null) listener.onError("当前模型正在忙，请重试")
+                }
+            }
+
+            override fun cancel() {
+                voiceTurn++
+                voiceRequest?.cancel()
+                if (voiceGeneration?.isActive == true) NativeEngine.cancel()
+                voiceGeneration = null
+            }
+        },
+    )
+
     private val background = object : DefaultLifecycleObserver {
         override fun onStop(owner: LifecycleOwner) {
+            voice.stop()
             if (awaitingExternal) return
             webSearch.cancel()
             NativeEngine.cancel()
@@ -141,26 +181,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ProcessLifecycleOwner.get().lifecycle.addObserver(background)
         viewModelScope.launch(Dispatchers.IO) { gate.withLock { restoreSession() } }
         viewModelScope.launch {
-            downloader.states.collect { downloads ->
+            downloads.states.collect { downloads ->
                 uiState.update {
                     it.copy(
                         downloads = downloads,
                         catalogReady = installedCatalogIds(getApplication<Application>().filesDir),
                     )
                 }
-                refreshCapabilities()
+                updateCapabilityPlans()
             }
         }
         viewModelScope.launch {
-            capabilityInstaller.progress.collect { progress ->
+            downloads.progress.collect { progress ->
                 uiState.update { it.copy(capabilityInstall = progress) }
-                if (progress?.done == true) {
-                    refreshCapabilities()
-                    val path = progress.adoptedPath
-                    val sha = progress.adoptedSha256
-                    if (path != null && sha != null) {
-                        viewModelScope.launch(Dispatchers.IO) {
-                            gate.withLock { adoptDownloaded(java.io.File(path), sha) }
+                if (progress?.done == true) updateCapabilityPlans()
+            }
+        }
+        viewModelScope.launch {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                downloads.pendingAdoption.collect { progress ->
+                    if (progress?.done == true) {
+                        withContext(Dispatchers.IO) {
+                            gate.withLock {
+                                if (downloads.claimAdoption(progress)) {
+                                    adoptDownloaded(
+                                        progress.adoptedPath?.let(::File),
+                                        progress.adoptedSha256,
+                                        progress.adoptedMmprojPath?.let(::File),
+                                        progress.projectorBaseSha256,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -328,12 +379,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         mmproj: File? = null,
     ) {
         activeBase = restored.base
+        artifactRegistry.register(restored.sha256, restored.base)
         val mounted = restored.lastCartridge?.takeIf { elapsed != null }
         uiState.update {
             it.copy(
                 modelReady = true,
                 modelLabel = restored.base.name,
                 modelSha256 = restored.sha256,
+                modelBytes = restored.base.length(),
                 cartridges = restored.cartridges,
                 mountedId = mounted?.manifest?.id,
                 messages = emptyList(),
@@ -391,15 +444,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshCapabilities() {
         val root = getApplication<Application>().filesDir
-        val saved = sessions.read()
-        val extra = if (saved.basePath != null && saved.baseSha256 != null) {
-            listOf(saved.baseSha256 to java.io.File(saved.basePath))
-        } else {
-            emptyList()
+        updateCapabilityPlans()
+        catalogVerification?.cancel()
+        catalogVerification = viewModelScope.launch(Dispatchers.IO) {
+            CapabilityCatalog.artifacts.filter { it.availability == ArtifactAvailability.READY }.forEach {
+                ensureActive()
+                artifactRegistry.findVerified(it.sha256, root)
+            }
+            ensureActive()
+            updateCapabilityPlans()
         }
-        artifactRegistry.scan(root, CapabilityCatalog.artifacts, extra)
+        scheduleModelProfile()
+    }
+
+    private fun updateCapabilityPlans() {
         val plans = CapabilityCatalog.capabilities.associate { capability ->
-            capability.id to resolve(capability, CapabilityCatalog.artifacts, artifactRegistry)
+            capability.id to resolve(capability, CapabilityCatalog.artifacts, artifactRegistry, requireVerified = true)
         }
         val active = sessions.readCapability()?.let(CapabilityCatalog::capability)
         uiState.update {
@@ -409,7 +469,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 capabilityPrompt = active?.defaultSystemPrompt.orEmpty(),
             )
         }
-        scheduleModelProfile()
     }
 
     private fun scheduleModelProfile() {
@@ -437,42 +496,91 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun downloadPastedLink(raw: String) {
-        val link = parseModelLink(raw)
-        if (link == null) {
-            uiState.update { it.copy(error = "请粘贴 ModelScope 或 Hugging Face 的 .gguf 文件链接") }
-            return
+    fun resolveModelLink(raw: String) {
+        repoResolution?.cancel()
+        uiState.update { it.copy(remoteImport = RemoteImportState(loading = true)) }
+        repoResolution = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val result = repoResolver.resolve(raw)
+                val root = getApplication<Application>().filesDir
+                val hashes = result.models.filterNot { it.isSplitShard }.flatMap { listOfNotNull(it.model, it.mmproj) }
+                    .map { it.sha256 }.filter(String::isNotBlank).distinct()
+                val reused = hashes.filterTo(mutableSetOf()) {
+                    ensureActive()
+                    artifactRegistry.findVerified(it, root) != null
+                }
+                ensureActive()
+                uiState.update { it.copy(remoteImport = RemoteImportState(result = result, reusedHashes = reused)) }
+            } catch (ex: Exception) {
+                if (ex is CancellationException) throw ex
+                ensureActive()
+                uiState.update { it.copy(remoteImport = RemoteImportState(error = ex.message ?: "无法解析模型链接")) }
+            }
         }
-        val known = CapabilityCatalog.capabilityForLink(link.url)
-        if (known != null) {
-            installCapability(known.id)
-            return
-        }
-        if (uiState.value.busy) return
-        capabilityInstaller.installRemote(
-            link,
+    }
+
+    fun downloadResolvedModel(id: String, includeMmproj: Boolean) {
+        val state = uiState.value
+        val model = state.remoteImport.result?.models?.firstOrNull { it.model.id == id } ?: return
+        if (state.busy || model.isSplitShard) return
+        val projectorOnly = model.model.type == ArtifactType.MMPROJ
+        if (projectorOnly && !state.modelReady) return
+        downloads.installRemote(
+            model.model,
+            model.mmproj.takeIf { includeMmproj },
             getApplication<Application>().filesDir,
-            uiState.value.mirrorPreference,
+            state.mirrorPreference,
+            projectorBaseSha256 = state.modelSha256.takeIf { projectorOnly },
         )
     }
 
-    private fun adoptDownloaded(file: java.io.File, sha: String) {
+    private fun adoptDownloaded(file: File?, sha: String?, mmproj: File?, projectorBaseSha256: String?) {
         try {
-            if (file.name.contains("mmproj", ignoreCase = true)) {
-                if (!uiState.value.modelReady) {
-                    uiState.update { it.copy(error = "先加载基座模型，再绑定视觉投影") }
+            if (file != null && sha != null &&
+                (activeBase != file || !uiState.value.modelSha256.equals(sha, ignoreCase = true))
+            ) {
+                uiState.update { it.copy(busy = true, status = "正在映射基座模型", error = "") }
+                if (!openLocalBase(file, sha)) {
+                    uiState.update { it.copy(remoteImport = it.remoteImport.copy(error = it.error)) }
                     return
                 }
-                NativeEngine.loadMmproj(file.absolutePath)
-                sessions.saveMmproj(file.absolutePath)
-                uiState.update { it.copy(mmprojReady = true, mmprojLabel = file.name, error = "") }
-                scheduleModelProfile()
-            } else {
-                openLocalBase(file, sha)
+                activeSessionId = null
+                uiState.update { it.copy(sessionId = null) }
             }
+            if (projectorBaseSha256 != null && !uiState.value.modelSha256.equals(projectorBaseSha256, ignoreCase = true)) {
+                throw IllegalStateException("下载期间基座已切换，请选回原基座后再绑定投影")
+            }
+            if (mmproj != null && sessions.readMmproj() != mmproj.absolutePath) {
+                val previous = sessions.readMmproj()
+                uiState.update { it.copy(busy = true, status = "正在绑定视觉投影") }
+                try {
+                    NativeEngine.loadMmproj(mmproj.absolutePath)
+                } catch (ex: Exception) {
+                    val restored = models.projectionAt(previous)?.takeIf {
+                        runCatching { NativeEngine.loadMmproj(it.absolutePath) }.isSuccess
+                    }
+                    sessions.saveMmproj(restored?.absolutePath)
+                    uiState.update { it.copy(mmprojReady = restored != null, mmprojLabel = restored?.name.orEmpty()) }
+                    scheduleModelProfile()
+                    throw ex
+                }
+                sessions.saveMmproj(mmproj.absolutePath)
+                models.removeProjection(previous)
+                uiState.update { it.copy(busy = false, status = "", mmprojReady = true, mmprojLabel = mmproj.name) }
+            }
+            uiState.update { state ->
+                val modelHashes = state.remoteImport.result?.models.orEmpty()
+                    .flatMap { listOfNotNull(it.model.sha256, it.mmproj?.sha256) }
+                val reused = modelHashes.filter { artifactRegistry.findCachedVerified(it) != null }
+                state.copy(error = "", remoteImport = state.remoteImport.copy(reusedHashes = reused.toSet(), error = null))
+            }
+            refreshCapabilities()
         } catch (ex: Exception) {
             if (ex is CancellationException) throw ex
-            uiState.update { it.copy(error = ex.message ?: "导入下载模型失败") }
+            val error = ex.message ?: "导入下载模型失败"
+            uiState.update {
+                it.copy(busy = false, status = "", error = error, remoteImport = it.remoteImport.copy(error = error))
+            }
         }
     }
 
@@ -486,11 +594,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (capability.availability != ArtifactAvailability.READY || uiState.value.busy) return
         refreshCapabilities()
         val plan = uiState.value.capabilityPlans[id] ?: return
-        capabilityInstaller.install(id, plan, getApplication<Application>().filesDir, uiState.value.mirrorPreference)
+        downloads.install(id, plan, getApplication<Application>().filesDir, uiState.value.mirrorPreference)
     }
 
     fun cancelCapabilityInstall() {
-        capabilityInstaller.cancel()
+        downloads.cancel()
     }
 
     fun activateCapability(id: String) {
@@ -514,17 +622,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             gate.withLock {
                 try {
+                    val root = getApplication<Application>().filesDir
+                    val verified = plan.requiredArtifacts.associate { artifact ->
+                        artifact.id to (artifactRegistry.findVerified(artifact.sha256, root)
+                            ?: throw IllegalStateException("${artifact.displayName} 的 SHA-256 校验未通过，请重新下载"))
+                    }
                     if (mode == SwitchMode.BASE_RELOAD) {
-                        val base = CapabilityCatalog.artifact(capability.baseArtifactId)
-                            ?: throw IllegalStateException("缺少基座")
-                        val file = artifactRegistry.find(base.sha256)
-                            ?: throw IllegalStateException("基座文件不在本地")
-                        openLocalBase(file, base.sha256, keepCapability = true)
+                        val base = CapabilityCatalog.artifact(capability.baseArtifactId) ?: error("缺少基座")
+                        if (!openLocalBase(verified.getValue(base.id), base.sha256, keepCapability = true)) return@withLock
                     }
                     val cartridgeArtifact = capability.cartridgeArtifactId?.let(CapabilityCatalog::artifact)
                     if (cartridgeArtifact != null) {
-                        val file = artifactRegistry.find(cartridgeArtifact.sha256)
-                            ?: throw IllegalStateException("卡带文件不在本地")
+                        val file = verified.getValue(cartridgeArtifact.id)
                         val installed = models.installLocalCartridge(file, uiState.value.modelSha256)
                         val elapsed = mountNative(installed)
                         val cartridges = uiState.value.cartridges
@@ -535,7 +644,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         showSwitch(null, elapsed)
                     }
                     val companion = capability.optionalMmprojArtifactId?.let(CapabilityCatalog::artifact)
-                    val companionFile = companion?.let { artifactRegistry.find(it.sha256) }
+                    val companionFile = companion?.let { verified[it.id] }
                     if (companionFile != null) {
                         NativeEngine.loadMmproj(companionFile.absolutePath)
                         sessions.saveMmproj(companionFile.absolutePath)
@@ -565,11 +674,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadCatalog(id: String) {
         val entry = CatalogRepository.catalog.find(id) ?: return
         val destination = catalogDestination(getApplication<Application>().filesDir, entry)
-        downloader.download(entry.id, destination, entry.url, entry.sha256, entry.bytes)
+        downloads.download(entry.id, destination, entry.url, entry.sha256, entry.bytes)
     }
 
     fun cancelCatalog(id: String) {
-        downloader.cancel(id)
+        downloads.cancel(id)
     }
 
     fun mountCatalog(id: String) {
@@ -631,7 +740,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return false
     }
 
-    private fun openLocalBase(file: File, hash: String, keepCapability: Boolean = false) {
+    private fun openLocalBase(file: File, hash: String, keepCapability: Boolean = false): Boolean {
         val previous = uiState.value
         val previousBase = activeBase
         val previousMmproj = sessions.readMmproj()
@@ -653,6 +762,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             uiState.update { it.copy(mmprojReady = false, mmprojLabel = "") }
             scheduleModelProfile()
+            return true
         } catch (ex: Exception) {
             if (ex is CancellationException) throw ex
             val recovered = previousBase != null && previousBase.absolutePath != file.absolutePath && runCatching {
@@ -691,6 +801,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 state.copy(busy = false, status = "", error = ex.message ?: "模型加载失败", names = names)
             }
+            return false
         }
     }
 
@@ -890,23 +1001,32 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun send() {
+        sendTurn()
+    }
+
+    private fun sendTurn(
+        voiceText: String? = null,
+        voiceListener: VoiceLanguageModel.Listener? = null,
+        voiceRequestId: Long = 0L,
+    ): Job? {
         val snapshot = uiState.value
-        val text = snapshot.draft.trim()
-        val image = snapshot.pendingImage
-        if ((text.isEmpty() && image == null) || !snapshot.modelReady || snapshot.generating || snapshot.busy) return
+        val text = (voiceText ?: snapshot.draft).trim()
+        val image = snapshot.pendingImage.takeIf { voiceText == null }
+        if ((text.isEmpty() && image == null) || !snapshot.modelReady || snapshot.generating || snapshot.busy) return null
         if (image != null && !snapshot.mmprojReady) {
             uiState.update { it.copy(error = "请先加载视觉投影") }
-            return
+            return null
         }
         val cartridge = snapshot.cartridges.firstOrNull { it.manifest.id == snapshot.mountedId }
         val storedImage = image?.let(images::keep)
         val history = snapshot.messages + ChatMessage("user", text, storedImage)
         val generationId = ++runId
-        val opening = if (snapshot.webSearch && text.isNotBlank()) StatusSearching else StatusThinking
+        val search = voiceText == null && snapshot.webSearch && text.isNotBlank()
+        val opening = if (search) StatusSearching else StatusThinking
         uiState.update {
             it.copy(
-                draft = "",
-                pendingImage = null,
+                draft = if (voiceText == null) "" else it.draft,
+                pendingImage = if (voiceText == null) null else it.pendingImage,
                 error = "",
                 hint = "",
                 status = opening,
@@ -917,11 +1037,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         generation = viewModelScope.launch(Dispatchers.IO) {
             val scope = this
+            fun voiceIsCurrent(): Boolean = voiceListener == null || voiceTurn == voiceRequestId
+            fun alive(): Boolean = scope.isActive && runId == generationId && voiceIsCurrent()
+            fun emitVoice(event: (VoiceLanguageModel.Listener) -> Unit) {
+                val listener = voiceListener ?: return
+                mainHandler.post {
+                    if (runId == generationId && voiceIsCurrent()) event(listener)
+                }
+            }
+            fun token(piece: String): Boolean {
+                if (!appendToken(piece, alive())) return false
+                emitVoice { it.onToken(piece) }
+                return true
+            }
             gate.withLock {
                 if (runId != generationId) return@withLock
                 var assistantId = 0L
                 var boundSession = activeSessionId
                 var sourcesJson: String? = null
+                var failure: String? = null
                 try {
                     val now = System.currentTimeMillis()
                     val sessionId = ensureSession(snapshot.mountedId, text.ifBlank { "图片" }, now)
@@ -954,12 +1088,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         maxChars = 1800,
                         maxRounds = 3,
                     )
-                    val digest = if (snapshot.webSearch && text.isNotBlank()) {
+                    val digest = if (search) {
                         lookupSearch(text, generationId) { scope.isActive }
                     } else {
                         null
                     }
-                    if (runId != generationId || !scope.isActive) throw CancellationException()
+                    if (!alive()) return@withLock
                     showPhase(generationId, StatusThinking) { scope.isActive }
                     sourcesJson = digest?.sources?.takeIf { it.isNotEmpty() }?.let(::encodeSources)
                     if (sourcesJson != null) {
@@ -994,6 +1128,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val prompt = renderPrompt(promptTurns, plan.system)
                     val temperature = cartridge?.manifest?.sampling?.temperature ?: 0.8f
                     val topP = cartridge?.manifest?.sampling?.topP ?: 0.9f
+                    if (!alive()) return@withLock
                     if (plan.imagePath != null) {
                         NativeEngine.generateStreamWithImage(
                             prompt,
@@ -1008,17 +1143,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                     showPhase(generationId, StatusEncoding) { scope.isActive }
                                 }
 
-                                override fun onToken(piece: String): Boolean = appendToken(piece, scope.isActive && runId == generationId)
+                                override fun onToken(piece: String): Boolean = token(piece)
                             },
                         )
                     } else {
                         NativeEngine.generateStream(prompt, temperature, topP, 512, sessionId, plan.system) { piece ->
-                            appendToken(piece, scope.isActive && runId == generationId)
+                            token(piece)
                         }
                     }
                 } catch (ex: Exception) {
                     if (ex is CancellationException) throw ex
-                    if (runId == generationId) uiState.update { it.copy(error = ex.message ?: "生成失败") }
+                    failure = ex.message ?: "生成失败"
+                    if (runId == generationId) uiState.update { it.copy(error = failure.orEmpty()) }
                 } finally {
                     if (assistantId != 0L) {
                         val partial = uiState.value.messages.lastOrNull()?.takeIf { it.role == "assistant" }?.text.orEmpty()
@@ -1028,8 +1164,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (runId == generationId) uiState.update { it.copy(generating = false, status = "") }
                 }
+                if (alive()) {
+                    val error = failure
+                    if (error == null) emitVoice { it.onComplete() } else emitVoice { it.onError(error) }
+                }
             }
         }
+        return generation
     }
 
     fun toggleWebSearch(): Boolean {
@@ -1214,6 +1355,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         ProcessLifecycleOwner.get().lifecycle.removeObserver(background)
+        voice.shutdown()
         webSearch.cancel()
         NativeEngine.cancel()
         Thread({ runCatching { NativeEngine.release() } }, "cartridge-release").start()

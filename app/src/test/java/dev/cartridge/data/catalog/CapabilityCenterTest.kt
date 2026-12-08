@@ -1,11 +1,11 @@
 package dev.cartridge.data.catalog
 
-import dev.cartridge.data.DownloadStatus
+import dev.cartridge.data.download.DownloadStatus
+import dev.cartridge.data.download.DownloadStream
+import dev.cartridge.data.download.DownloadTransport
+import dev.cartridge.data.download.mirrorFailureCanRetry
+import dev.cartridge.data.download.runMirroredDownload
 import dev.cartridge.data.modality.ModelModality
-import dev.cartridge.data.DownloadTransport
-import dev.cartridge.data.DownloadStream
-import dev.cartridge.data.mirrorFailureCanRetry
-import dev.cartridge.data.runMirroredDownload
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -138,16 +138,6 @@ class CapabilityCenterTest {
             listOf(MirrorSource.MODELSCOPE, MirrorSource.HUGGINGFACE),
             orderMirrors(qwen.mirrors, MirrorPreference.AUTO).map { it.source },
         )
-        assertEquals(
-            MirrorSource.HUGGINGFACE,
-            parseModelLink("https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf")!!.source,
-        )
-        assertEquals(
-            MirrorSource.MODELSCOPE,
-            parseModelLink("https://modelscope.cn/models/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/master/qwen2.5-3b-instruct-q4_k_m.gguf")!!.source,
-        )
-        assertTrue(parseModelLink("https://github.com/ccui1207/Cartridge/releases/download/v0.3.0/model.gguf") == null)
-        assertTrue(parseModelLink("https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF") == null)
     }
 
     @Test
