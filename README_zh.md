@@ -13,9 +13,9 @@
 ## 界面与演示
 
 <!-- 将真机截图放入 docs/ 后替换下方路径 -->
-| 对话与卡带毫秒级热切换 | 设置 | 推荐模型 |
+| 对话 | 设置 | 模型中心 |
 | :---: | :---: | :---: |
-| ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) | ![推荐模型](docs/screenshot-catalog.png) |
+| ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) | ![模型中心](docs/screenshot-catalog.png) |
 
 ---
 
@@ -32,13 +32,13 @@
   * **会话与卡带联动**：基于 Room 持久化多轮对话历史，侧边栏切换历史会话时自动毫秒级挂载对应卡带。
   * **冷启动自动恢复**：重新打开应用时自动恢复上次使用的基座、`mmproj.gguf` 与挂载卡带，跳过重复文件拷贝与哈希计算。
   * **卡带自定义命名**：本地独立保存别名映射，不修改原始 `.cartridge` 包体，不破坏包内校验。
-  * **可选按需联网搜索**：默认纯离线运行；手动开启单次联网开关后，支持通过 **Tavily** 或自建 **SearXNG** 抓取精简摘要并附带来源引用。
+  * **可选联网搜索**：默认纯离线。在设置里打开 **WEB SEARCH** 后，回答前可通过 **Tavily** 或自建 **SearXNG** 抓取精简摘要并附带来源引用。
 * **同会话 KV 前缀复用**。后续轮次复用匹配的 KV 前缀，只预填充剩余 token。历史裁剪可能缩短可复用前缀。遥测胶囊显示首字延迟。
 * **CPU 线程数可调**。设置中可选 2、4、6 或 8 线程。修改线程数会重建 `llama_context`，保留已映射的基座权重。
-* **可选 Vulkan GPU 后端（Beta）**。默认使用 CPU。在支持的构建和设备上，可在 **设置 → 基座 → 后端** 中选择 **Vulkan (Beta)**。两种推理后端的视觉投影都走 CPU。
-* **模型中心**支持导入公开的魔搭或 Hugging Face 仓库链接和 GGUF 文件直链。仓库含有配套 `mmproj` 时默认勾选。Android `dataSync` 前台服务负责后台下载，通知栏可查看进度和取消任务。
+* **可选 Vulkan GPU 后端（Beta）**。默认使用 CPU。在支持的构建和设备上，设置页把 **CPU** 和 **Vulkan Beta** 放在一起切换。两种推理后端的视觉投影都走 CPU。
+* **模型中心**从顶栏的模型名打开。可以导入本地 `.gguf`、选择下载顺序（**自动**、**魔搭**或 **HF**），或粘贴公开的魔搭 / Hugging Face 链接。链接带有配套 `mmproj` 时默认勾选。Android `dataSync` 前台服务负责后台下载，通知栏可查看进度和取消任务。
 * **当前运行模型**。 `CURRENT MODEL` 卡片显示当前基座、模态、体积、SHA-256 前缀和已挂载卡带。目录按完整 SHA-256 精确复用，本版本暂不支持分片 GGUF。
-* **实时语音舞台**可从聊天顶栏进入，支持实时字幕、流式语音播报和手动打断。端侧识别需要系统为当前语言安装可用的离线语音包，缺少时会回退到可能需要联网的系统 ASR。播报使用已安装的本地 TTS 语音。
+* **实时语音舞台**。顶栏话筒用于导入语音对话模型；当前模型本身已是实时语音模型时，同一按钮进入舞台，支持实时字幕、流式语音播报和手动打断。端侧识别需要系统为当前语言安装可用的离线语音包，缺少时会回退到可能需要联网的系统 ASR。播报使用已安装的本地 TTS 语音。
 
 ---
 
@@ -111,16 +111,16 @@ python3 scripts/pack_cartridge.py \
   --output dist/json-extractor.cartridge
 ```
 
-基座模型和配套的 `mmproj` 需要在设置里单独加载。
+基座模型和配套的 `mmproj` 从模型中心加载。
 
 ---
 
 ## 快速上手
 
 1. 前往 [Releases](https://github.com/ccui1207/Cartridge/releases) 下载 [Cartridge-0.3.0-debug.apk](https://github.com/ccui1207/Cartridge/releases/download/v0.3.0/Cartridge-0.3.0-debug.apk) 并安装到 `arm64-v8a` 架构的 Android 设备。
-2. 点击右上角进入 **设置（Settings）**，选择本地 `.gguf` 基座模型。
-3. *（可选）* 在 **视觉投影（mmproj）** 栏加载配套的 `mmproj.gguf` 以开启发图识图能力。
-4. 在 **卡带管理（Cartridges）** 中导入 `.cartridge` 包，随后点击主界面顶部的卡带槽即可毫秒级切换。
+2. 点击顶栏里的模型名打开模型中心，导入本地 `.gguf`，或粘贴魔搭 / Hugging Face 链接。
+3. *（可选）* 在同一个模型中心加载配套的 `mmproj.gguf`，以开启发图识图。
+4. 基座加载后，顶栏会出现卡带入口。点它导入 `.cartridge` 并热切换。齿轮打开设置，只保留三项：CPU / Vulkan、线程数、网页联网。
 
 ---
 
@@ -173,7 +173,7 @@ export CARTRIDGE_KEY_PASSWORD=your_key_password
 │   └── java/.../
 │       ├── data/            # Room 数据库、ModelFiles、ChatImageStore、SessionRestore
 │       ├── search/          # 可选 Tavily 与 SearXNG 搜索客户端
-│       └── ui/              # Jetpack Compose 界面（chat/、drawer/、settings/、theme/）
+│       └── ui/              # Jetpack Compose 界面（chat/、catalog/、adaptive/、markdown/、drawer/、settings/、theme/）
 ├── cpp/                     # C++ 核心 LlamaEngine（mmap 基座、LoRA 热切换、GBNF、mtmd）
 ├── scripts/
 │   └── pack_cartridge.py    # 命令行卡带打包脚本（自动绑定基座 SHA-256）
