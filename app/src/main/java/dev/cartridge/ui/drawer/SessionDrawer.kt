@@ -1,6 +1,7 @@
 package dev.cartridge.ui.drawer
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +48,8 @@ internal fun SessionDrawer(
     val colors = cartridgeColors()
     val now = remember { System.currentTimeMillis() }
     ModalDrawerSheet(
-        drawerContainerColor = colors.surface,
+        drawerContainerColor = colors.canvas,
+        drawerContentColor = colors.ink,
         drawerTonalElevation = 0.dp,
         drawerShape = RoundedCornerShape(0.dp),
     ) {
@@ -81,6 +83,8 @@ internal fun SessionDrawer(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(Slot)
+                                    .background(if (selected) colors.surface else colors.canvas)
+                                    .border(Hairline, if (selected) colors.hairline else colors.canvas, Slot)
                                     .clickable { onOpenConversation(conversation.id) }
                                     .padding(horizontal = 8.dp, vertical = 8.dp),
                             ) {
@@ -103,7 +107,7 @@ internal fun SessionDrawer(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            IconButton(onClick = { onDeleteConversation(conversation.id) }) {
+                            IconButton(onClick = { onDeleteConversation(conversation.id) }, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Filled.Delete, contentDescription = "删除会话", tint = colors.muted, modifier = Modifier.size(18.dp))
                             }
                         }

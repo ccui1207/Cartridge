@@ -2,20 +2,36 @@ package dev.cartridge.ui.adaptive
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,161 +39,525 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.data.voice.RealtimeVoiceController
 import dev.cartridge.data.voice.VoiceSessionState
-import dev.cartridge.ui.settings.CompactAction
+import dev.cartridge.ui.ChatMessage
+import dev.cartridge.ui.chat.shortModelName
+import dev.cartridge.ui.theme.CardShape
 import dev.cartridge.ui.theme.Hairline
+import dev.cartridge.ui.theme.Tag
 import dev.cartridge.ui.theme.cartridgeColors
 
 @Composable
 internal fun RealtimeVoiceStage(
     controller: RealtimeVoiceController,
-    modifier: Modifier = Modifier,
-    onRequestListening: () -> Unit = controller::startListening,
+    modelLabel: String,
+    messages: List<ChatMessage>,
+    onRequestListening: () -> Unit,
     onReturnToText: () -> Unit,
-    captions: @Composable () -> Unit,
+    onSwitchModel: () -> Unit = {},
+    modifier: Modifier = Modifier,
+    initialCaptionsOpen: Boolean = false,
 ) {
     val colors = cartridgeColors()
     val session by controller.session.collectAsState()
     val voice by controller.presentation.collectAsState()
     val level by animateFloatAsState(
-        targetValue = if (session == VoiceSessionState.LISTENING) {
-            ((voice.rmsDb + 2f) / 14f).coerceIn(0f, 1f)
-        } else 0f,
+        targetValue = if (session == VoiceSessionState.LISTENING) normalizeRmsDb(voice.rmsDb) else 0f,
         animationSpec = tween(135),
         label = "microphone level",
     )
-    var captionsOpen by rememberSaveable { mutableStateOf(false) }
-    Column(
-        modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            Modifier.size(148.dp),
-            contentAlignment = Alignment.Center,
+    var captionsOpen by rememberSaveable { mutableStateOf(initialCaptionsOpen) }
+    var voiceSettingsError by rememberSaveable { mutableStateOf(false) }
+    val guidance = voiceGuidanceVisible(controller.audioAttached, voice.showOfflinePackGuide)
+    val focus = voiceStageFocus(captionsOpen, guidance)
+    val sourceLabel = voiceSourceLabel(voice.source?.label, controller.audioAttached)
+    val captions = voiceCaptionLines(messages, voice.partial)
+    val faded = if (focus == VoiceStageFocus.STAGE && voice.error == null) {
+        fadedVoiceLines(voice.partial, voice.transcript, voice.reply)
+    } else {
+        emptyList()
+    }
+    val context = LocalContext.current
+    Column(modifier.fillMaxSize().background(colors.canvas)) {
+        VoiceTopBar(
+            modelLabel = modelLabel,
+            sourceLabel = sourceLabel,
+            captionsOpen = captionsOpen,
+            onToggleCaptions = { captionsOpen = !captionsOpen },
+            onSwitchModel = onSwitchModel,
+            onVoiceSettings = {
+                voiceSettingsError = !openVoiceInputSettings(context)
+            },
+            settingsError = voiceSettingsError,
+        )
+        Column(
+            Modifier.weight(1f).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Canvas(Modifier.matchParentSize()) {
-                val width = Hairline.toPx()
-                drawCircle(colors.hairline, radius = (size.minDimension - width) / 2, style = Stroke(width))
-                drawCircle(
-                    colors.ink.copy(alpha = 0.75f + 0.25f * level),
-                    radius = (53.dp + 17.dp * level).toPx(),
-                    style = Stroke(width + level.dp.toPx()),
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val expanded = focus == VoiceStageFocus.CAPTIONS
+                val fit = minOf(maxWidth * if (expanded) 0.72f else 0.58f, maxHeight * 0.52f)
+                val scale by animateFloatAsState(if (expanded) 1.08f else 1f, tween(240), label = "core scale")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    },
+                ) {
+                VoiceCoreVisualizer(session = session, level = level, modifier = Modifier.size(fit))
+                Text(
+                    session.name,
+                    modifier = Modifier.padding(top = 14.dp),
+                    color = colors.ink,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
                 )
+                if (session == VoiceSessionState.THINKING || session == VoiceSessionState.SPEAKING) {
+                    Text(
+                        "轻点打断",
+                        modifier = Modifier.padding(top = 4.dp),
+                        color = colors.faint,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                    )
+                }
+                if (focus == VoiceStageFocus.STAGE && voice.error != null) {
+                    Text(
+                        voice.error.orEmpty(),
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
+                        color = colors.ink,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                faded.forEach { line ->
+                    Text(
+                        line,
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 2.dp),
+                        color = colors.faint,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                }
             }
+            when (focus) {
+                VoiceStageFocus.CAPTIONS -> VoiceCaptionList(captions, Modifier.weight(1.15f))
+                VoiceStageFocus.GUIDANCE -> VoiceGuidanceCard(
+                    audioAttached = controller.audioAttached,
+                    onReturnToText = {
+                        controller.stop()
+                        onReturnToText()
+                    },
+                )
+                VoiceStageFocus.STAGE -> Unit
+            }
+        }
+        VoiceTransport(
+            session = session,
+            onPrimary = {
+                when (voicePrimaryAction(session)) {
+                    VoicePrimaryAction.START -> onRequestListening()
+                    VoicePrimaryAction.STOP -> controller.stop()
+                    VoicePrimaryAction.INTERRUPT -> controller.interrupt()
+                }
+            },
+            onClose = {
+                controller.stop()
+                onReturnToText()
+            },
+        )
+    }
+}
+
+@Composable
+private fun VoiceTopBar(
+    modelLabel: String,
+    sourceLabel: String,
+    captionsOpen: Boolean,
+    onToggleCaptions: () -> Unit,
+    onSwitchModel: () -> Unit,
+    onVoiceSettings: () -> Unit,
+    settingsError: Boolean,
+) {
+    val colors = cartridgeColors()
+    Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f).padding(start = 16.dp, end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        shortModelName(modelLabel),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(Tag)
+                            .clickable(onClick = onSwitchModel),
+                        color = colors.ink,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "LIVE",
+                        modifier = Modifier
+                            .border(Hairline, colors.hairline, Tag)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        color = colors.ink,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                    )
+                }
+                if (sourceLabel.isNotEmpty()) {
+                    Text(
+                        sourceLabel,
+                        color = colors.muted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .border(if (captionsOpen) Hairline else 0.dp, if (captionsOpen) colors.ink else colors.canvas, CircleShape)
+                    .clickable(onClick = onToggleCaptions)
+                    .semantics { contentDescription = if (captionsOpen) "关闭字幕" else "字幕" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("CC", color = colors.ink, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            }
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onVoiceSettings)
+                    .semantics { contentDescription = "语音输入设置" },
+                contentAlignment = Alignment.Center,
+            ) {
+                VoiceSettingsGlyph(colors.ink)
+            }
+        }
+        if (settingsError) {
             Text(
-                session.name,
-                color = colors.ink,
-                fontFamily = FontFamily.Monospace,
+                "无法打开系统语音设置",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                color = colors.danger,
                 fontSize = 12.sp,
             )
         }
-        voice.source?.let { source ->
+        Box(Modifier.fillMaxWidth().height(Hairline).background(colors.hairline))
+    }
+}
+
+@Composable
+private fun VoiceCaptionList(lines: List<VoiceCaptionLine>, modifier: Modifier = Modifier) {
+    val colors = cartridgeColors()
+    val listState = rememberLazyListState()
+    LaunchedEffect(lines.size, lines.lastOrNull()?.text) {
+        if (lines.isNotEmpty()) listState.scrollToItem(lines.lastIndex)
+    }
+    LazyColumn(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .border(Hairline, colors.hairline, CardShape)
+            .padding(0.dp),
+        state = listState,
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(lines.size) { index ->
+            val line = lines[index]
             Text(
-                source.label,
-                modifier = Modifier.padding(top = 8.dp),
-                color = colors.muted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-            )
-        }
-        val transcript = voice.partial.ifBlank { voice.transcript }
-        if (transcript.isNotBlank()) {
-            Text(
-                transcript,
-                modifier = Modifier.padding(start = 20.dp, top = 10.dp, end = 20.dp),
-                color = colors.muted,
+                line.text,
+                color = if (line.user) colors.muted else colors.ink,
                 fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                lineHeight = 20.sp,
             )
-        }
-        if (voice.reply.isNotBlank() && voice.partial.isBlank() && !captionsOpen) {
-            Text(
-                if (voice.reply.length > 140) "…${voice.reply.takeLast(140)}" else voice.reply,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                color = colors.ink,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (voice.showOfflinePackGuide) {
-            OfflinePackGuide(onReturnToText)
-        } else {
-            voice.error?.let { message ->
-                Text(
-                    message,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                    color = colors.ink,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-        Row(
-            Modifier.padding(top = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val canInterrupt = session == VoiceSessionState.THINKING || session == VoiceSessionState.SPEAKING
-            CompactAction(
-                if (canInterrupt) "打断 / 说话" else "聆听",
-                enabled = controller.audioAttached && (session == VoiceSessionState.READY || canInterrupt),
-                onClick = if (canInterrupt) controller::interrupt else onRequestListening,
-            )
-            CompactAction("停止", enabled = session != VoiceSessionState.READY, onClick = controller::stop)
-            CompactAction(
-                if (captionsOpen) "收起字幕" else "字幕",
-                enabled = true,
-                inverse = captionsOpen,
-                onClick = { captionsOpen = !captionsOpen },
-            )
-        }
-        if (captionsOpen) {
-            Box(Modifier.fillMaxWidth().weight(1f, fill = false).padding(top = 12.dp)) {
-                captions()
-            }
         }
     }
 }
 
 @Composable
-private fun OfflinePackGuide(onReturnToText: () -> Unit) {
+private fun VoiceGuidanceCard(
+    audioAttached: Boolean,
+    onReturnToText: () -> Unit,
+) {
     val colors = cartridgeColors()
     val context = LocalContext.current
     var settingsUnavailable by rememberSaveable { mutableStateOf(false) }
+    val message = when {
+        !audioAttached -> "未接入"
+        settingsUnavailable -> "请在系统设置中搜索离线语音识别。"
+        else -> "当前语言未检测到可用的离线语音包，系统联网识别也不可用。可在语音设置中下载语音包。"
+    }
     Column(
-        Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth()
-            .border(Dp.Hairline, colors.hairline, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .border(Hairline, colors.hairline, CardShape)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            if (settingsUnavailable) "请在系统设置中搜索离线语音识别。"
-            else "当前语言未检测到可用的离线语音包，系统联网识别也不可用。可在语音设置中下载语音包。",
-            color = colors.ink,
-            fontSize = 13.sp,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CompactAction("语音设置", enabled = true, onClick = {
-                settingsUnavailable = runCatching {
-                    context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }.recoverCatching {
-                    context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }.isFailure
-            })
-            CompactAction("切回文字", enabled = true, onClick = onReturnToText)
+        Text(message, color = colors.ink, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (audioAttached) {
+                StageTextButton("语音设置", onClick = {
+                    settingsUnavailable = !openVoiceInputSettings(context)
+                })
+            }
+            StageTextButton("切回文字", onClick = onReturnToText)
         }
+    }
+}
+
+@Composable
+private fun StageTextButton(label: String, onClick: () -> Unit) {
+    val colors = cartridgeColors()
+    Box(
+        Modifier
+            .height(48.dp)
+            .border(Hairline, colors.hairline, Tag)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = colors.ink, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun VoiceTransport(
+    session: VoiceSessionState,
+    onPrimary: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val colors = cartridgeColors()
+    val action = voicePrimaryAction(session)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(top = 8.dp, bottom = 32.dp),
+        horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val listening = action == VoicePrimaryAction.STOP
+        val description = when (action) {
+            VoicePrimaryAction.START -> "开始聆听"
+            VoicePrimaryAction.STOP -> "停止聆听"
+            VoicePrimaryAction.INTERRUPT -> "打断"
+        }
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(if (listening) colors.inverse else colors.surfaceMuted)
+                .border(Hairline, colors.hairline, CircleShape)
+                .clickable(onClick = onPrimary)
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) {
+            when (action) {
+                VoicePrimaryAction.START -> StageMicGlyph(colors.ink)
+                VoicePrimaryAction.STOP -> Box(
+                    Modifier.size(14.dp).background(colors.onInverse, Tag),
+                )
+                VoicePrimaryAction.INTERRUPT -> InterruptGlyph(colors.ink)
+            }
+        }
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .border(Hairline, colors.hairline, CircleShape)
+                .clickable(onClick = onClose)
+                .semantics { contentDescription = "退出语音" },
+            contentAlignment = Alignment.Center,
+        ) {
+            CloseGlyph(colors.ink)
+        }
+    }
+}
+
+@Composable
+internal fun VoiceCoreVisualizer(
+    session: VoiceSessionState,
+    level: Float,
+    modifier: Modifier = Modifier,
+) {
+    val colors = cartridgeColors()
+    val motion = rememberInfiniteTransition(label = "voice core")
+    val pulse by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (session == VoiceSessionState.READY) 2800 else 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "pulse",
+    )
+    val spin by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing)),
+        label = "arc",
+    )
+    Canvas(modifier) {
+        val stroke = Hairline.toPx()
+        val min = size.minDimension
+        val center = Offset(size.width / 2f, size.height / 2f)
+        when (session) {
+            VoiceSessionState.READY -> {
+                drawCircle(colors.hairline, radius = min / 2f - stroke, center = center, style = Stroke(stroke))
+                drawCircle(
+                    colors.ink.copy(alpha = 0.28f + 0.22f * pulse),
+                    radius = min * (0.10f + 0.025f * pulse),
+                    center = center,
+                    style = Stroke(stroke),
+                )
+            }
+            VoiceSessionState.LISTENING -> {
+                val amount = level.coerceIn(0f, 1f)
+                val core = min * (0.11f + 0.07f * amount)
+                drawCircle(colors.ink, radius = core, center = center, style = Stroke(stroke))
+                repeat(3) { index ->
+                    val spread = (index + 1) / 3f
+                    val radius = core + min * 0.34f * spread * (0.22f + 0.78f * amount)
+                    drawCircle(
+                        colors.ink.copy(alpha = 0.62f - index * 0.16f),
+                        radius = radius,
+                        center = center,
+                        style = Stroke(stroke),
+                    )
+                }
+            }
+            VoiceSessionState.THINKING -> {
+                drawCircle(colors.hairline, radius = min / 2f - stroke, center = center, style = Stroke(stroke))
+                val diameter = min - stroke * 2f
+                drawArc(
+                    color = colors.ink,
+                    startAngle = spin,
+                    sweepAngle = 68f,
+                    useCenter = false,
+                    topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f),
+                    size = Size(diameter, diameter),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+            VoiceSessionState.SPEAKING -> {
+                drawCircle(colors.hairline, radius = min / 2f - stroke, center = center, style = Stroke(stroke))
+                drawCircle(
+                    colors.ink.copy(alpha = 0.55f + 0.35f * pulse),
+                    radius = min * (0.20f + 0.06f * pulse),
+                    center = center,
+                    style = Stroke(stroke),
+                )
+            }
+        }
+    }
+}
+
+internal fun openVoiceInputSettings(context: android.content.Context): Boolean {
+    val flags = Intent.FLAG_ACTIVITY_NEW_TASK
+    if (runCatching {
+            context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(flags))
+        }.isSuccess
+    ) {
+        return true
+    }
+    return runCatching {
+        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(flags))
+    }.isSuccess
+}
+
+@Composable
+private fun VoiceSettingsGlyph(tint: androidx.compose.ui.graphics.Color) {
+    Canvas(Modifier.size(18.dp)) {
+        val stroke = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.12f, size.height * 0.28f), Offset(size.width * 0.88f, size.height * 0.28f), stroke.width)
+        drawLine(tint, Offset(size.width * 0.12f, size.height * 0.72f), Offset(size.width * 0.88f, size.height * 0.72f), stroke.width)
+        drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(size.width * 0.32f, size.height * 0.28f))
+        drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(size.width * 0.68f, size.height * 0.72f))
+    }
+}
+
+@Composable
+private fun StageMicGlyph(tint: androidx.compose.ui.graphics.Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val stroke = Stroke(1.4.dp.toPx())
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(size.width * 0.34f, size.height * 0.08f),
+            size = Size(size.width * 0.32f, size.height * 0.42f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width * 0.16f, size.width * 0.16f),
+            style = stroke,
+        )
+        drawArc(
+            color = tint,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(size.width * 0.18f, size.height * 0.28f),
+            size = Size(size.width * 0.64f, size.height * 0.38f),
+            style = stroke,
+        )
+        drawLine(tint, Offset(size.width / 2f, size.height * 0.68f), Offset(size.width / 2f, size.height * 0.86f), stroke.width)
+    }
+}
+
+@Composable
+private fun InterruptGlyph(tint: androidx.compose.ui.graphics.Color) {
+    Canvas(Modifier.size(18.dp)) {
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(size.width * 0.18f, size.height * 0.16f),
+            size = Size(size.width * 0.18f, size.height * 0.68f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx(), 1.dp.toPx()),
+        )
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(size.width * 0.64f, size.height * 0.16f),
+            size = Size(size.width * 0.18f, size.height * 0.68f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx(), 1.dp.toPx()),
+        )
+    }
+}
+
+@Composable
+private fun CloseGlyph(tint: androidx.compose.ui.graphics.Color) {
+    Canvas(Modifier.size(18.dp)) {
+        val stroke = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(tint, Offset(size.width * 0.22f, size.height * 0.22f), Offset(size.width * 0.78f, size.height * 0.78f), stroke.width)
+        drawLine(tint, Offset(size.width * 0.78f, size.height * 0.22f), Offset(size.width * 0.22f, size.height * 0.78f), stroke.width)
     }
 }
