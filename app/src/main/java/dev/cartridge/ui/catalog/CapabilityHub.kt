@@ -1,216 +1,120 @@
-package dev.cartridge.ui.catalog
+﻿package dev.cartridge.ui.catalog
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.cartridge.data.catalog.ArtifactAvailability
-import dev.cartridge.data.catalog.Capability
-import dev.cartridge.data.catalog.CapabilityCatalog
-import dev.cartridge.data.catalog.CapabilityInstallStatus
-import dev.cartridge.data.catalog.DependencyPlan
-import dev.cartridge.data.modality.ModelModality
-import dev.cartridge.data.catalog.capabilityStatusText
-import dev.cartridge.data.catalog.mirrorLabel
-import dev.cartridge.data.formatBytes
+import dev.cartridge.data.catalog.MirrorPreference
 import dev.cartridge.ui.ChatUiState
+import dev.cartridge.ui.settings.CartridgeSegmentedControl
 import dev.cartridge.ui.settings.CompactAction
+import dev.cartridge.ui.settings.modelDownloadRunning
+import dev.cartridge.ui.theme.CardShape
 import dev.cartridge.ui.theme.Hairline
 import dev.cartridge.ui.theme.cartridgeColors
-
-private val Card = RoundedCornerShape(16.dp)
-private val Warn = Color(0xFFC45C5C)
 
 @Composable
 internal fun CapabilityHub(
     state: ChatUiState,
-    onInstall: (String) -> Unit,
-    onActivate: (String) -> Unit,
     onCancel: () -> Unit,
     onResolveLink: (String) -> Unit,
     onDownloadModel: (String, Boolean) -> Unit,
+    onSelectMirror: (MirrorPreference) -> Unit = {},
+    onPickModel: () -> Unit = {},
+    onPickMmproj: () -> Unit = {},
+    onUnloadMmproj: () -> Unit = {},
+    deviceMemory: DeviceMemorySnapshot? = null,
+    initialImportExpanded: Boolean = false,
 ) {
-    val colors = cartridgeColors()
+    val memory = deviceMemory ?: rememberDeviceMemory()
     Column(Modifier.fillMaxWidth()) {
-        CurrentModelCard(state)
+        CurrentModelCard(state, memory)
         Spacer(Modifier.height(12.dp))
-        RemoteModelImport(state, onResolveLink, onDownloadModel, onCancel)
-        Spacer(Modifier.height(16.dp))
-        listOf(
-            ModelModality.TEXT to "纯文本",
-            ModelModality.MULTIMODAL_VISION to "视觉",
-            ModelModality.REALTIME_VOICE to "实时",
-        ).forEach { (modality, label) ->
-            val items = CapabilityCatalog.capabilities.filter {
-                it.modality == modality && it.availability != ArtifactAvailability.COMING_SOON
-            }
-            if (items.isEmpty()) return@forEach
-            Text(
-                label,
-                modifier = Modifier.padding(bottom = 8.dp),
-                color = colors.muted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-            )
-            items.forEach { capability ->
-                CapabilityCard(
-                    capability = capability,
-                    state = state,
-                    onInstall = { onInstall(capability.id) },
-                    onActivate = { onActivate(capability.id) },
-                    onCancel = onCancel,
-                )
-                Spacer(Modifier.height(12.dp))
-            }
-        }
+        HubAcquireRow(state, onSelectMirror, onPickModel, onPickMmproj, onUnloadMmproj)
+        Spacer(Modifier.height(12.dp))
+        RemoteModelImport(
+            state = state,
+            onResolve = onResolveLink,
+            onDownload = onDownloadModel,
+            onCancel = onCancel,
+            initiallyExpanded = initialImportExpanded,
+        )
     }
 }
 
 @Composable
-private fun CapabilityCard(
-    capability: Capability,
+private fun HubAcquireRow(
     state: ChatUiState,
-    onInstall: () -> Unit,
-    onActivate: () -> Unit,
-    onCancel: () -> Unit,
+    onSelectMirror: (MirrorPreference) -> Unit,
+    onPickModel: () -> Unit,
+    onPickMmproj: () -> Unit,
+    onUnloadMmproj: () -> Unit,
 ) {
     val colors = cartridgeColors()
-    val plan = state.capabilityPlans[capability.id]
-    val active = state.capabilityId == capability.id
-    val install = state.capabilityInstall?.takeIf { it.capabilityId == capability.id }
-    var confirm by rememberSaveable(capability.id) { mutableStateOf(false) }
-    var details by rememberSaveable(capability.id) { mutableStateOf(false) }
+    val transferring = modelDownloadRunning(state.downloads, state.capabilityInstall)
+    val canWrite = !state.busy && !transferring
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(Card)
-            .border(Hairline, colors.hairline, Card)
+            .clip(CardShape)
+            .border(Hairline, colors.hairline, CardShape)
             .background(colors.surface)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(capability.title, color = colors.ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            capability.subtitle,
-            modifier = Modifier.padding(top = 4.dp),
-            color = colors.muted,
-            fontSize = 13.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        CartridgeSegmentedControl(
+            options = listOf(
+                "自动" to MirrorPreference.AUTO,
+                "魔搭" to MirrorPreference.MODELSCOPE_FIRST,
+                "HF" to MirrorPreference.HUGGINGFACE_FIRST,
+            ),
+            selected = state.mirrorPreference,
+            onSelect = onSelectMirror,
         )
-        Text(
-            capabilityStatusText(capability, plan, active),
-            modifier = Modifier.padding(top = 8.dp),
-            color = colors.signal,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-        )
-        if (install?.error != null) {
-            Text(install.error, modifier = Modifier.padding(top = 6.dp), color = Warn, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("导入本地 .gguf", modifier = Modifier.weight(1f), color = colors.ink, fontSize = 14.sp)
+            CompactAction("选择", enabled = canWrite, onClick = onPickModel)
         }
-        if (confirm && plan != null) {
-            InstallConfirm(capability, plan, onConfirm = {
-                confirm = false
-                onInstall()
-            })
-        }
-        if (details) {
-            CapabilityDetails(capability)
-        }
-        Row(Modifier.padding(top = 10.dp).align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (details) "收起" else "详情",
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { details = !details }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                color = colors.muted,
-                fontSize = 13.sp,
+                if (state.mmprojReady) state.mmprojLabel.ifBlank { "mmproj.gguf" } else "视觉投影",
+                modifier = Modifier.weight(1f),
+                color = if (state.mmprojReady) colors.ink else colors.muted,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            when {
-                install != null && !install.done && install.error == null -> {
-                    Text(
-                        "${install.index}/${install.total}  ${install.percent}%  ${install.mirrorLabel}",
-                        modifier = Modifier.padding(end = 8.dp),
-                        color = colors.muted,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                    )
-                    CompactAction("取消", enabled = true, onClick = onCancel)
-                }
-                active -> CompactAction("使用中", enabled = false, onClick = {})
-                plan?.status == CapabilityInstallStatus.INSTALLED -> CompactAction(
-                    "切换",
-                    enabled = !state.busy && !state.generating,
-                    inverse = true,
-                    onClick = onActivate,
-                )
-                else -> CompactAction(
-                    "获取",
-                    enabled = !state.busy,
-                    onClick = { confirm = true },
-                )
+            if (state.mmprojReady) {
+                CompactAction("卸载", enabled = !state.busy, onClick = onUnloadMmproj, tint = colors.danger)
             }
+            CompactAction("选择", enabled = state.modelReady && canWrite, onClick = onPickMmproj)
         }
     }
 }
 
 @Composable
-private fun InstallConfirm(capability: Capability, plan: DependencyPlan, onConfirm: () -> Unit) {
-    val colors = cartridgeColors()
-    val reused = plan.reusedArtifacts.firstOrNull { it.id == capability.baseArtifactId }
-    Text(
-        buildString {
-            append("本次需下载 ")
-            append(formatBytes(plan.totalDownloadBytes))
-            if (reused != null) {
-                append("，将复用本地基座 ")
-                append(reused.displayName)
-            }
-        },
-        modifier = Modifier.padding(top = 8.dp),
-        color = colors.ink,
-        fontSize = 13.sp,
-    )
-    CompactAction("开始下载", enabled = true, inverse = true, onClick = onConfirm)
+private fun rememberDeviceMemory(): DeviceMemorySnapshot {
+    val context = LocalContext.current
+    return remember { readDeviceMemory(context) }
 }
 
-@Composable
-private fun CapabilityDetails(capability: Capability) {
-    val colors = cartridgeColors()
-    val base = CapabilityCatalog.artifact(capability.baseArtifactId)
-    val mirror = base?.mirrors?.firstOrNull()?.let { mirrorLabel(it.source) } ?: "—"
-    val sha = base?.sha256?.take(8) ?: "—"
-    Text(
-        listOfNotNull(base?.displayName, base?.quantization).joinToString(" · "),
-        modifier = Modifier.padding(top = 8.dp),
-        color = colors.muted,
-        fontFamily = FontFamily.Monospace,
-        fontSize = 11.sp,
-    )
-    Text(
-        "$mirror  ·  $sha",
-        color = colors.muted,
-        fontFamily = FontFamily.Monospace,
-        fontSize = 11.sp,
-    )
+internal fun formatMegabytesPerSecond(bytesPerSecond: Long): String? {
+    if (bytesPerSecond <= 0L) return null
+    return String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSecond / 1_048_576.0)
 }
+

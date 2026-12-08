@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,7 +32,6 @@ import dev.cartridge.ui.theme.cartridgeColors
 
 private val Card = RoundedCornerShape(16.dp)
 private val Progress = RoundedCornerShape(8.dp)
-private val Warn = Color(0xFFC45C5C)
 
 @Composable
 internal fun CatalogCard(
@@ -95,7 +93,7 @@ internal fun CatalogCard(
             Text(
                 status.message,
                 modifier = Modifier.padding(top = 8.dp),
-                color = Warn,
+                color = colors.danger,
                 fontSize = 12.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
