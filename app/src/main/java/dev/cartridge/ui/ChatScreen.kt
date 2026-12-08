@@ -63,6 +63,8 @@ fun ChatScreen(
     voice: RealtimeVoiceController,
     onRequestListening: () -> Unit,
     onPickModel: () -> Unit,
+    onBeginTrial: () -> Unit,
+    onApplyTrialExample: (String) -> Unit,
     onImportCartridge: () -> Unit,
     onMount: (String) -> Unit,
     onEject: () -> Unit,
@@ -201,7 +203,7 @@ fun ChatScreen(
                         }
                     }
                     if (!state.modelReady) {
-                        ModelGate(state, Modifier.weight(1f), onPickModel)
+                        ModelGate(state, Modifier.weight(1f), onPickModel, onBeginTrial)
                     } else {
                         if (showsMmprojGuide(state.modelProfile)) {
                             MmprojGuide(
@@ -213,6 +215,15 @@ fun ChatScreen(
                         Transcript(state, Modifier.weight(1f)) { prompt ->
                             onDraft(prompt)
                             onSend()
+                        }
+                        if (dev.cartridge.ui.trial.showsTrialTasks(state.modelReady, state.modelSha256)) {
+                            val mounted = state.cartridges.firstOrNull { it.manifest.id == state.mountedId }
+                            dev.cartridge.ui.trial.TrialTaskBar(
+                                modeLabel = dev.cartridge.ui.trial.trialModeLabel(
+                                    mounted?.let { displayName(state.names[it.manifest.id].orEmpty(), it.manifest.name) },
+                                ),
+                                onExample = onApplyTrialExample,
+                            )
                         }
                         Composer(
                             state,

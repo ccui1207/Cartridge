@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
                         microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 },
+                onBeginTrial = viewModel::beginTrial,
+                onApplyTrialExample = viewModel::applyTrialExample,
                 onPickModel = {
                     viewModel.onPickerOpened()
                     pickModel.launch(arrayOf("*/*"))

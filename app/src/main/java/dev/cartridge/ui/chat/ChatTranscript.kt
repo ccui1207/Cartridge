@@ -58,8 +58,16 @@ private val EmptyPrompts = listOf(
 )
 
 @Composable
-internal fun ModelGate(state: ChatUiState, modifier: Modifier, onPickModel: () -> Unit) {
+internal fun ModelGate(
+    state: ChatUiState,
+    modifier: Modifier,
+    onPickModel: () -> Unit,
+    onBeginTrial: () -> Unit,
+) {
     val colors = cartridgeColors()
+    val installed = state.capabilityPlans[dev.cartridge.ui.trial.TrialTasks.BASE_CAPABILITY]
+        ?.missingArtifacts?.isEmpty() == true
+    val progress = state.capabilityInstall?.takeIf { it.capabilityId == dev.cartridge.ui.trial.TrialTasks.BASE_CAPABILITY && !it.done }
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
@@ -74,13 +82,30 @@ internal fun ModelGate(state: ChatUiState, modifier: Modifier, onPickModel: () -
                 textAlign = TextAlign.Center,
             )
         }
+        if (progress != null) {
+            Text(
+                "正在下载 ${progress.percent}%",
+                color = colors.muted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+            )
+        }
         Text(
-            "选择模型",
+            dev.cartridge.ui.trial.TrialTasks.downloadLabel(installed),
             modifier = Modifier
                 .background(colors.inverse, Capsule)
-                .clickable(onClick = onPickModel)
+                .clickable(enabled = progress == null && !state.busy, onClick = onBeginTrial)
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             color = colors.onInverse,
+            fontSize = 14.sp,
+        )
+        Text(
+            "导入本地模型",
+            modifier = Modifier
+                .border(Hairline, colors.hairline, Capsule)
+                .clickable(enabled = progress == null && !state.busy, onClick = onPickModel)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            color = colors.ink,
             fontSize = 14.sp,
         )
     }
@@ -169,8 +194,19 @@ private fun MessageRow(state: ChatUiState, index: Int) {
                 streaming -> BreathingDot()
             }
             if (message.sources.isNotEmpty()) SourceRow(message.sources)
-            if (message.text.isNotEmpty() && !streaming) {
-                AssistantActions(message.text, if (last) formatTurnTelemetry(state.telemetry) else null)
+            if (!streaming) {
+                val isTrialBase = dev.cartridge.ui.trial.showsTrialTasks(state.modelReady, state.modelSha256)
+                val task = if (message.trialTaskId != null || isTrialBase) {
+                    dev.cartridge.ui.trial.trialTaskFor(message.text, message.trialTaskId)
+                } else {
+                    null
+                }
+                if (task != null) {
+                    dev.cartridge.ui.trial.TrialOutput(task, message.text)
+                }
+                if (message.text.isNotEmpty()) {
+                    AssistantActions(message.text, if (last) formatTurnTelemetry(state.telemetry) else null)
+                }
             }
         }
         return

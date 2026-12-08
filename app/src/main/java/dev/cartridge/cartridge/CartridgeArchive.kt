@@ -33,6 +33,16 @@ data class InstalledCartridge(
     val grammarPath: String?,
 )
 
+internal data class StagedCartridge(
+    val directory: File,
+    val installed: InstalledCartridge,
+)
+
+internal data class PromotedCartridge(
+    val installed: InstalledCartridge,
+    val backup: File?,
+)
+
 class CartridgeFormatException(message: String) : IllegalArgumentException(message)
 
 object CartridgeArchive {
@@ -91,41 +101,20 @@ object CartridgeArchive {
         }
     }
 
-    fun install(zipFile: File, destRoot: File): InstalledCartridge {
-        if (!zipFile.isFile) {
-            throw CartridgeFormatException("找不到卡带文件")
-        }
-        ZipFile(zipFile).use { zip ->
-            val manifestEntry = zip.find("manifest.json")
-                ?: throw CartridgeFormatException("卡带里没有 manifest.json")
-            val manifestText = zip.getInputStream(manifestEntry).bufferedReader().use { it.readText() }
-            val manifest = parseManifest(manifestText)
-            val names = listOfNotNull("manifest.json", manifest.adapterFile, manifest.grammarFile)
-                .map { File(it).name.lowercase() }
-            if (names.distinct().size != names.size) {
-                throw CartridgeFormatException("适配器、语法和清单必须使用不同的文件名")
-            }
-            val dest = File(destRoot, manifest.id)
-            if (dest.exists()) {
-                dest.deleteRecursively()
-            }
-            if (!dest.mkdirs() && !dest.isDirectory) {
-                throw CartridgeFormatException("无法创建卡带目录")
-            }
-            try {
-                val adapter = extract(zip, manifest.adapterFile, dest)
-                val grammar = manifest.grammarFile?.let { extract(zip, it, dest) }
-                File(dest, "manifest.json").writeText(manifestText)
-                return InstalledCartridge(manifest, adapter.absolutePath, grammar?.absolutePath)
-            } catch (ex: Exception) {
-                dest.deleteRecursively()
-                throw ex
-            }
-        }
-    }
+    fun install(zipFile: File, destRoot: File): InstalledCartridge =
+        CartridgeReplacement.replace(
+            archive = zipFile,
+            destRoot = destRoot,
+            baseHash = peekManifest(zipFile).baseModelSha256,
+            previouslyMounted = null,
+            mount = {},
+        )
 
     fun listInstalled(root: File, baseSha256: String): List<InstalledCartridge> =
-        root.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }.mapNotNull { directory ->
+        root.listFiles().orEmpty()
+            .filter { it.isDirectory && !it.name.startsWith(".") }
+            .sortedBy { it.name }
+            .mapNotNull { directory ->
             val manifestFile = File(directory, "manifest.json")
             if (!manifestFile.isFile) return@mapNotNull null
             val manifest = runCatching { parseManifest(manifestFile.readText()) }.getOrNull()
@@ -138,6 +127,127 @@ object CartridgeArchive {
             if (!adapter.isFile || (grammar != null && !grammar.isFile)) return@mapNotNull null
             InstalledCartridge(manifest, adapter.absolutePath, grammar?.absolutePath)
         }
+
+    internal fun stage(zipFile: File, destRoot: File): StagedCartridge {
+        if (!zipFile.isFile) throw CartridgeFormatException("找不到卡带文件")
+        val zip = try {
+            ZipFile(zipFile)
+        } catch (ex: Exception) {
+            throw CartridgeFormatException(ex.message ?: "卡带无法读取")
+        }
+        zip.use { zip ->
+            val manifestEntry = zip.find("manifest.json")
+                ?: throw CartridgeFormatException("卡带里没有 manifest.json")
+            val manifest = parseManifest(zip.getInputStream(manifestEntry).bufferedReader().use { it.readText() })
+            val names = listOfNotNull("manifest.json", manifest.adapterFile, manifest.grammarFile)
+                .map { File(it).name.lowercase() }
+            if (names.distinct().size != names.size) {
+                throw CartridgeFormatException("适配器、语法和清单必须使用不同的文件名")
+            }
+            val nonce = java.lang.Long.toHexString(System.nanoTime())
+            val directory = File(destRoot, ".stage-${manifest.id}-$nonce")
+            if (!directory.mkdirs() && !directory.isDirectory) {
+                throw CartridgeFormatException("无法创建卡带暂存目录")
+            }
+            try {
+                val adapter = extract(zip, manifest.adapterFile, directory)
+                val marker = sha256(adapter).take(8)
+                val unique = File(directory, "adapter-$marker-$nonce.gguf")
+                if (adapter.absolutePath != unique.absolutePath && !adapter.renameTo(unique)) {
+                    throw CartridgeFormatException("无法写入新的适配器路径")
+                }
+                val grammar = manifest.grammarFile?.let { extract(zip, it, directory) }
+                val rewritten = manifest.copy(adapterFile = unique.name)
+                File(directory, "manifest.json").writeText(manifestText(rewritten))
+                return StagedCartridge(directory, readInstalled(directory))
+            } catch (ex: Exception) {
+                directory.deleteRecursively()
+                throw ex
+            }
+        }
+    }
+
+    internal fun promote(staged: StagedCartridge, destRoot: File): PromotedCartridge {
+        val id = staged.installed.manifest.id
+        val finalDir = File(destRoot, id)
+        val backup = if (finalDir.exists()) {
+            val holding = File(destRoot, ".backup-$id-${System.nanoTime()}")
+            if (!finalDir.renameTo(holding)) throw CartridgeFormatException("无法暂存旧卡带")
+            holding
+        } else {
+            null
+        }
+        if (!staged.directory.renameTo(finalDir)) {
+            if (backup != null && !backup.renameTo(finalDir)) {
+                throw CartridgeFormatException("无法恢复旧卡带")
+            }
+            throw CartridgeFormatException("无法提交新卡带")
+        }
+        val installed = staged.installed
+        return PromotedCartridge(
+            installed.copy(
+                adapterPath = File(finalDir, File(installed.adapterPath).name).absolutePath,
+                grammarPath = installed.grammarPath?.let { File(finalDir, File(it).name).absolutePath },
+            ),
+            backup,
+        )
+    }
+
+    internal fun rollback(promoted: PromotedCartridge, destRoot: File) {
+        val id = promoted.installed.manifest.id
+        val finalDir = File(destRoot, id)
+        finalDir.deleteRecursively()
+        val backup = promoted.backup ?: return
+        if (!backup.renameTo(finalDir)) throw CartridgeFormatException("无法恢复旧卡带")
+    }
+
+    internal fun discardStaged(staged: StagedCartridge) {
+        if (staged.directory.name.startsWith(".stage-")) staged.directory.deleteRecursively()
+    }
+
+    internal fun discardBackup(backup: File?) {
+        if (backup != null && backup.name.startsWith(".backup-")) backup.deleteRecursively()
+    }
+
+    private fun readInstalled(directory: File): InstalledCartridge {
+        val manifest = parseManifest(File(directory, "manifest.json").readText())
+        val adapter = File(directory, File(manifest.adapterFile).name)
+        val grammar = manifest.grammarFile?.let { File(directory, File(it).name) }
+        if (!adapter.isFile || (grammar != null && !grammar.isFile)) {
+            throw CartridgeFormatException("卡带暂存内容不完整")
+        }
+        return InstalledCartridge(manifest, adapter.absolutePath, grammar?.absolutePath)
+    }
+
+    private fun manifestText(manifest: CartridgeManifest): String {
+        val grammar = manifest.grammarFile?.let { ",\n  \"grammar_file\": ${jsonString(it)}" }.orEmpty()
+        return """
+            {
+              "id": ${jsonString(manifest.id)},
+              "name": ${jsonString(manifest.name)},
+              "version": ${jsonString(manifest.version)},
+              "base_model_sha256": ${jsonString(manifest.baseModelSha256)},
+              "adapter_file": ${jsonString(manifest.adapterFile)},
+              "scale": ${manifest.scale},
+              "system_prompt": ${jsonString(manifest.systemPrompt)},
+              "sampling": { "temperature": ${manifest.sampling.temperature}, "top_p": ${manifest.sampling.topP} }$grammar
+            }
+        """.trimIndent()
+    }
+
+    private fun jsonString(value: String): String = buildString {
+        append('"')
+        value.forEach { ch ->
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                else -> append(ch)
+            }
+        }
+        append('"')
+    }
 
     private fun extract(zip: ZipFile, name: String, dest: File): File {
         val entry = zip.find(name) ?: throw CartridgeFormatException("卡带里没有 $name")

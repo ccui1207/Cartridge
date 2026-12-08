@@ -22,6 +22,7 @@ data class ChatMessage(
     val text: String,
     val imagePath: String? = null,
     val sources: List<SourceLink> = emptyList(),
+    val trialTaskId: String? = null,
 )
 
 data class Telemetry(

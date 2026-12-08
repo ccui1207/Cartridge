@@ -41,6 +41,7 @@ data class MessageEntity(
     @ColumnInfo(name = "image_path") val imagePath: String?,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "sources_json") val sourcesJson: String? = null,
+    @ColumnInfo(name = "trial_task_id") val trialTaskId: String? = null,
 )
 
 @Dao
@@ -76,7 +77,7 @@ interface ConversationDao {
     suspend fun updateContent(id: Long, content: String, sourcesJson: String?)
 }
 
-@Database(entities = [SessionEntity::class, MessageEntity::class], version = 2, exportSchema = false)
+@Database(entities = [SessionEntity::class, MessageEntity::class], version = 3, exportSchema = false)
 abstract class CartridgeDatabase : RoomDatabase() {
     abstract fun conversations(): ConversationDao
 }
@@ -84,5 +85,11 @@ abstract class CartridgeDatabase : RoomDatabase() {
 internal val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE messages ADD COLUMN sources_json TEXT")
+    }
+}
+
+internal val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN trial_task_id TEXT")
     }
 }
