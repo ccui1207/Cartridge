@@ -2,7 +2,11 @@
 
 **English** | [简体中文](README_zh.md)
 
-> An on-device Android LLM engine built on `llama.cpp` — keep a single base model resident via `mmap` and hot-swap lightweight LoRA adapters as `.cartridge` archives in milliseconds.
+Turn inspection notes and shift handovers into structured records on Android. Download Qwen2.5-3B Q4_K_M once (about 2 GB), then run both examples in airplane mode and copy the resulting JSON.
+
+**[Download the Android APK](https://github.com/ccui1207/Cartridge/releases)** · Offline trial requires **v0.4.0 or newer** · Android 8.0+ (`arm64-v8a`)
+
+The trial uses built-in prompts with the base model. Cartridge also supports importing `.cartridge` archives to switch LoRA adapters without reloading the base model.
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-111113?style=flat-square)
 ![Engine](https://img.shields.io/badge/Engine-llama.cpp%20%40%20dd3417bd-111113?style=flat-square)
@@ -12,10 +16,20 @@
 
 ## Demo & Screenshots
 
-<!-- Replace the image paths below after adding your screenshots to docs/ -->
+The Pixel 9 screenshots show the first launch and a handover result in airplane mode. [Watch the two offline tasks (54 seconds)](docs/trial-pixel9.mp4).
+
+| First launch | Offline handover |
+| :---: | :---: |
+| <img src="docs/trial-start.png" alt="Download and try button on first launch" width="240"> | <img src="docs/trial-handover.png" alt="Handover fields and JSON in airplane mode" width="240"> |
+
+<details>
+<summary>Chat, settings, and model hub</summary>
+
 | Chat | Settings | Model hub |
 | :---: | :---: | :---: |
 | ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) | ![Model hub](docs/screenshot-catalog.png) |
+
+</details>
 
 ---
 
@@ -117,10 +131,13 @@ The packer needs Python 3.11 or later. Load the base model and any matching `mmp
 
 ## Quick Start
 
-1. Download [Cartridge-0.3.0-debug.apk](https://github.com/ccui1207/Cartridge/releases/download/v0.3.0/Cartridge-0.3.0-debug.apk) from [Releases](https://github.com/ccui1207/Cartridge/releases) and install it on an `arm64-v8a` Android device.
-2. Tap the model name in the header to open the model hub, then import a local `.gguf` or a ModelScope / Hugging Face link.
-3. *(Optional)* Load a matching `mmproj.gguf` from the same hub to enable image input.
-4. After a base model is loaded, the header shows a cartridge chip. Tap it to import a `.cartridge` and hot-swap adapters. The gear opens Settings, which keeps three controls: CPU / Vulkan, thread count, and web search.
+1. Install the `v0.4.0` or newer APK from [Releases](https://github.com/ccui1207/Cartridge/releases), or [build from source](#build-from-source).
+2. On the home screen, tap **下载并试用 · 2.0 GB** (Download and try). The app verifies the download and opens the model automatically.
+3. Turn on airplane mode. Tap **巡检记录** (Inspection record) or **交接清单** (Handover checklist), then send the prefilled example. Valid JSON appears as readable fields with a JSON copy button.
+
+To use your own model, open the model hub from the header and select a local `.gguf` or paste a ModelScope / Hugging Face link. The hub also accepts a matching `mmproj.gguf` for image input. Once a base is loaded, tap the cartridge chip to import a compatible `.cartridge`.
+
+If you try the offline flow, share your device model, Android version, and the step you reached in [GitHub Issues](https://github.com/ccui1207/Cartridge/issues). Use sample text when attaching screenshots.
 
 ---
 
