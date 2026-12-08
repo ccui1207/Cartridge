@@ -2,7 +2,11 @@
 
 [English](README.md) | **简体中文**
 
-> 基于 `llama.cpp` 的 Android 端侧热插拔 LoRA 推理引擎 —— 单基座模型通过 `mmap` 常驻内存，以 `.cartridge` 卡带包形式在毫秒级切换任务能力。
+在 Android 手机上把巡检描述和交接事项整理成结构化记录。首次下载约 2 GB 的 Qwen2.5-3B Q4_K_M，之后开飞行模式也能跑两个示例，结果可以复制为 JSON。
+
+**[下载 Android APK](https://github.com/ccui1207/Cartridge/releases)** · 离线试用需要 **v0.4.0 或更高版本** · Android 8.0+（`arm64-v8a`）
+
+试用使用基座模型和内置提示词。Cartridge 也支持导入 `.cartridge` 卡带，在同一个基座上切换 LoRA 适配器。
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-111113?style=flat-square)
 ![Engine](https://img.shields.io/badge/Engine-llama.cpp%20%40%20dd3417bd-111113?style=flat-square)
@@ -12,10 +16,20 @@
 
 ## 界面与演示
 
-<!-- 将真机截图放入 docs/ 后替换下方路径 -->
+以下是 Pixel 9 的首次启动界面，以及在飞行模式下生成的交接清单。[观看两个离线任务的真机录屏（54 秒）](docs/trial-pixel9.mp4)。
+
+| 首次启动 | 离线交接结果 |
+| :---: | :---: |
+| <img src="docs/trial-start.png" alt="首次启动的下载并试用按钮" width="240"> | <img src="docs/trial-handover.png" alt="飞行模式下的交接字段和 JSON" width="240"> |
+
+<details>
+<summary>对话、设置和模型中心</summary>
+
 | 对话 | 设置 | 模型中心 |
 | :---: | :---: | :---: |
 | ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) | ![模型中心](docs/screenshot-catalog.png) |
+
+</details>
 
 ---
 
@@ -117,10 +131,13 @@ python3 scripts/pack_cartridge.py \
 
 ## 快速上手
 
-1. 前往 [Releases](https://github.com/ccui1207/Cartridge/releases) 下载 [Cartridge-0.3.0-debug.apk](https://github.com/ccui1207/Cartridge/releases/download/v0.3.0/Cartridge-0.3.0-debug.apk) 并安装到 `arm64-v8a` 架构的 Android 设备。
-2. 点击顶栏里的模型名打开模型中心，导入本地 `.gguf`，或粘贴魔搭 / Hugging Face 链接。
-3. *（可选）* 在同一个模型中心加载配套的 `mmproj.gguf`，以开启发图识图。
-4. 基座加载后，顶栏会出现卡带入口。点它导入 `.cartridge` 并热切换。齿轮打开设置，只保留三项：CPU / Vulkan、线程数、网页联网。
+1. 从 [Releases](https://github.com/ccui1207/Cartridge/releases) 下载并安装 `v0.4.0` 或更高版本的 APK，也可以[从源码构建](#从源码构建)。
+2. 在首页点 **下载并试用 · 2.0 GB**。应用会校验文件并自动加载基座。
+3. 打开飞行模式，点 **巡检记录** 或 **交接清单**，发送自动填入的示例。生成有效 JSON 后，应用会展示可读字段，并提供复制 JSON 的按钮。
+
+要用自己的模型，可以从顶栏打开模型中心，导入 `.gguf` 或粘贴魔搭 / Hugging Face 链接，也可以加载配套的 `mmproj.gguf` 开启识图。加载基座后，可以从顶栏的卡带入口导入兼容的 `.cartridge`。
+
+欢迎在 [GitHub Issues](https://github.com/ccui1207/Cartridge/issues) 留下机型、Android 版本和试用时走到的步骤。附截图时可以使用内置示例。
 
 ---
 
