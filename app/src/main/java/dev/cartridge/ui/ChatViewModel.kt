@@ -21,6 +21,17 @@ import dev.cartridge.data.ChatImageStore
 import dev.cartridge.data.ConversationStore
 import dev.cartridge.data.HttpDownloadTransport
 import dev.cartridge.data.ModelDownloader
+import dev.cartridge.data.catalog.ArtifactAvailability
+import dev.cartridge.data.catalog.CapabilityCatalog
+import dev.cartridge.data.catalog.CapabilityInstaller
+import dev.cartridge.data.catalog.LocalArtifactRegistry
+import dev.cartridge.data.catalog.MirrorPreference
+import dev.cartridge.data.catalog.SwitchMode
+import dev.cartridge.data.catalog.determineSwitchMode
+import dev.cartridge.data.catalog.parseModelLink
+import dev.cartridge.data.catalog.resolve
+import dev.cartridge.data.modality.GgufHeaderInspector
+import dev.cartridge.data.modality.detectModelModality
 import dev.cartridge.data.catalogDestination
 import dev.cartridge.data.installedCatalogIds
 import dev.cartridge.data.MessageEntity
@@ -67,7 +78,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var activeSessionId: Long? = null
     private var runId = 0L
     private val webSearch = WebSearchRepository()
+    private val artifactRegistry = LocalArtifactRegistry()
     private val downloader = ModelDownloader(HttpDownloadTransport(), viewModelScope)
+    private val capabilityInstaller = CapabilityInstaller(HttpDownloadTransport(), viewModelScope, artifactRegistry)
     private val bootBackend = bootInferenceBackend(sessions.readBackend(), sessions.vulkanInitPending()).also { boot ->
         if (boot.notice != null) {
             sessions.saveBackend(InferenceBackend.CPU)
@@ -89,11 +102,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             backend = bootBackend.backend,
             hint = bootBackend.notice.orEmpty(),
             catalogReady = installedCatalogIds(application.filesDir),
+            capabilityId = sessions.readCapability(),
+            mirrorPreference = sessions.readMirror(),
             telemetry = Telemetry(backendLabel = bootBackend.backend.shortLabel),
         ),
     )
     private var generation: Job? = null
     private var activeBase: File? = null
+    private var profileKey = "\u0000"
+    private var profileTicket = 0
 
     @Volatile
     private var awaitingExternal = false
@@ -130,6 +147,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         downloads = downloads,
                         catalogReady = installedCatalogIds(getApplication<Application>().filesDir),
                     )
+                }
+                refreshCapabilities()
+            }
+        }
+        viewModelScope.launch {
+            capabilityInstaller.progress.collect { progress ->
+                uiState.update { it.copy(capabilityInstall = progress) }
+                if (progress?.done == true) {
+                    refreshCapabilities()
+                    val path = progress.adoptedPath
+                    val sha = progress.adoptedSha256
+                    if (path != null && sha != null) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            gate.withLock { adoptDownloaded(java.io.File(path), sha) }
+                        }
+                    }
                 }
             }
         }
@@ -227,6 +260,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 hint = it.hint,
                                 downloads = it.downloads,
                                 catalogReady = it.catalogReady,
+                                capabilityId = it.capabilityId,
+                                capabilityPrompt = it.capabilityPrompt,
+                                mirrorPreference = it.mirrorPreference,
+                                capabilityPlans = it.capabilityPlans,
+                                capabilityInstall = it.capabilityInstall,
+                                modelProfile = it.modelProfile,
                                 telemetry = it.telemetry,
                             )
                         }
@@ -253,6 +292,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val error = if (saved.basePath.isNullOrBlank()) "" else "已保存的基座不可用，请在设置中重新选择"
                 publishConversations()
                 uiState.update { it.copy(busy = false, status = "", error = error) }
+                refreshCapabilities()
                 return
             }
             prepareThreads()
@@ -271,11 +311,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val error = listOf(cardError, mmproj.second).filter { it.isNotEmpty() }.joinToString("\n")
             showReady(restored, elapsed, error, mmproj.first)
             openLatestLocked()
+            refreshCapabilities()
         } catch (ex: Exception) {
             if (ex is CancellationException) throw ex
             runCatching { NativeEngine.release() }
             sessions.clear()
             uiState.update { it.copy(busy = false, status = "", error = "无法恢复基座，请在设置中重新选择") }
+            refreshCapabilities()
         }
     }
 
@@ -342,6 +384,179 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         uiState.update { it.copy(busy = false, status = "", error = ex.message ?: "卡带导入失败") }
                     }
+                }
+            }
+        }
+    }
+
+    fun refreshCapabilities() {
+        val root = getApplication<Application>().filesDir
+        val saved = sessions.read()
+        val extra = if (saved.basePath != null && saved.baseSha256 != null) {
+            listOf(saved.baseSha256 to java.io.File(saved.basePath))
+        } else {
+            emptyList()
+        }
+        artifactRegistry.scan(root, CapabilityCatalog.artifacts, extra)
+        val plans = CapabilityCatalog.capabilities.associate { capability ->
+            capability.id to resolve(capability, CapabilityCatalog.artifacts, artifactRegistry)
+        }
+        val active = sessions.readCapability()?.let(CapabilityCatalog::capability)
+        uiState.update {
+            it.copy(
+                capabilityPlans = plans,
+                mirrorPreference = sessions.readMirror(),
+                capabilityPrompt = active?.defaultSystemPrompt.orEmpty(),
+            )
+        }
+        scheduleModelProfile()
+    }
+
+    private fun scheduleModelProfile() {
+        val key = listOf(activeBase?.absolutePath, uiState.value.modelSha256, uiState.value.mmprojReady).joinToString("|")
+        if (key == profileKey) return
+        profileKey = key
+        val ticket = ++profileTicket
+        val base = activeBase
+        viewModelScope.launch(Dispatchers.IO) {
+            val header = base?.takeIf { it.isFile }?.let { runCatching { GgufHeaderInspector.inspect(it) }.getOrNull() }
+            if (ticket != profileTicket) return@launch
+            uiState.update { state ->
+                if (ticket != profileTicket) {
+                    state
+                } else {
+                    state.copy(
+                        modelProfile = detectModelModality(
+                            header,
+                            CapabilityCatalog.modalityForSha(state.modelSha256),
+                            state.mmprojReady,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadPastedLink(raw: String) {
+        val link = parseModelLink(raw)
+        if (link == null) {
+            uiState.update { it.copy(error = "请粘贴 ModelScope 或 Hugging Face 的 .gguf 文件链接") }
+            return
+        }
+        val known = CapabilityCatalog.capabilityForLink(link.url)
+        if (known != null) {
+            installCapability(known.id)
+            return
+        }
+        if (uiState.value.busy) return
+        capabilityInstaller.installRemote(
+            link,
+            getApplication<Application>().filesDir,
+            uiState.value.mirrorPreference,
+        )
+    }
+
+    private fun adoptDownloaded(file: java.io.File, sha: String) {
+        try {
+            if (file.name.contains("mmproj", ignoreCase = true)) {
+                if (!uiState.value.modelReady) {
+                    uiState.update { it.copy(error = "先加载基座模型，再绑定视觉投影") }
+                    return
+                }
+                NativeEngine.loadMmproj(file.absolutePath)
+                sessions.saveMmproj(file.absolutePath)
+                uiState.update { it.copy(mmprojReady = true, mmprojLabel = file.name, error = "") }
+                scheduleModelProfile()
+            } else {
+                openLocalBase(file, sha)
+            }
+        } catch (ex: Exception) {
+            if (ex is CancellationException) throw ex
+            uiState.update { it.copy(error = ex.message ?: "导入下载模型失败") }
+        }
+    }
+
+    internal fun setMirrorPreference(preference: MirrorPreference) {
+        sessions.saveMirror(preference)
+        uiState.update { it.copy(mirrorPreference = preference) }
+    }
+
+    fun installCapability(id: String) {
+        val capability = CapabilityCatalog.capability(id) ?: return
+        if (capability.availability != ArtifactAvailability.READY || uiState.value.busy) return
+        refreshCapabilities()
+        val plan = uiState.value.capabilityPlans[id] ?: return
+        capabilityInstaller.install(id, plan, getApplication<Application>().filesDir, uiState.value.mirrorPreference)
+    }
+
+    fun cancelCapabilityInstall() {
+        capabilityInstaller.cancel()
+    }
+
+    fun activateCapability(id: String) {
+        val capability = CapabilityCatalog.capability(id) ?: return
+        val state = uiState.value
+        if (capability.availability != ArtifactAvailability.READY || state.busy || state.generating) return
+        refreshCapabilities()
+        val plan = uiState.value.capabilityPlans[id] ?: return
+        if (plan.missingArtifacts.isNotEmpty()) {
+            uiState.update { it.copy(error = "请先获取这个能力") }
+            return
+        }
+        val mode = determineSwitchMode(capability, CapabilityCatalog.artifacts, state.modelSha256)
+        uiState.update {
+            it.copy(
+                busy = true,
+                error = "",
+                status = if (mode == SwitchMode.BASE_RELOAD) "正在切换模型…" else "",
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            gate.withLock {
+                try {
+                    if (mode == SwitchMode.BASE_RELOAD) {
+                        val base = CapabilityCatalog.artifact(capability.baseArtifactId)
+                            ?: throw IllegalStateException("缺少基座")
+                        val file = artifactRegistry.find(base.sha256)
+                            ?: throw IllegalStateException("基座文件不在本地")
+                        openLocalBase(file, base.sha256, keepCapability = true)
+                    }
+                    val cartridgeArtifact = capability.cartridgeArtifactId?.let(CapabilityCatalog::artifact)
+                    if (cartridgeArtifact != null) {
+                        val file = artifactRegistry.find(cartridgeArtifact.sha256)
+                            ?: throw IllegalStateException("卡带文件不在本地")
+                        val installed = models.installLocalCartridge(file, uiState.value.modelSha256)
+                        val elapsed = mountNative(installed)
+                        val cartridges = uiState.value.cartridges
+                            .filterNot { it.manifest.id == installed.manifest.id } + installed
+                        showSwitch(installed, elapsed, cartridges)
+                    } else if (uiState.value.mountedId != null) {
+                        val elapsed = mountNative(null)
+                        showSwitch(null, elapsed)
+                    }
+                    val companion = capability.optionalMmprojArtifactId?.let(CapabilityCatalog::artifact)
+                    val companionFile = companion?.let { artifactRegistry.find(it.sha256) }
+                    if (companionFile != null) {
+                        NativeEngine.loadMmproj(companionFile.absolutePath)
+                        sessions.saveMmproj(companionFile.absolutePath)
+                        uiState.update {
+                            it.copy(mmprojReady = true, mmprojLabel = companionFile.name)
+                        }
+                        scheduleModelProfile()
+                    }
+                    sessions.saveCapability(capability.id)
+                    uiState.update {
+                        it.copy(
+                            busy = false,
+                            status = "",
+                            capabilityId = capability.id,
+                            capabilityPrompt = capability.defaultSystemPrompt.orEmpty(),
+                            telemetry = it.telemetry.copy(cartridgeName = capability.title),
+                        )
+                    }
+                } catch (ex: Exception) {
+                    if (ex is kotlinx.coroutines.CancellationException) throw ex
+                    uiState.update { it.copy(busy = false, status = "", error = ex.message ?: "切换能力失败") }
                 }
             }
         }
@@ -416,7 +631,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return false
     }
 
-    private fun openLocalBase(file: File, hash: String) {
+    private fun openLocalBase(file: File, hash: String, keepCapability: Boolean = false) {
         val previous = uiState.value
         val previousBase = activeBase
         val previousMmproj = sessions.readMmproj()
@@ -429,9 +644,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sessions.saveMmproj(null)
             models.removeProjection(previousMmproj)
             showReady(RestoredSession(file, hash, models.installedCartridges(hash), null))
+            if (!keepCapability) {
+                sessions.saveCapability(null)
+                uiState.update { it.copy(capabilityId = null, capabilityPrompt = "") }
+            }
             if (previousBase != null && previousBase.absolutePath != file.absolutePath) {
                 models.removeBase(previousBase)
             }
+            uiState.update { it.copy(mmprojReady = false, mmprojLabel = "") }
+            scheduleModelProfile()
         } catch (ex: Exception) {
             if (ex is CancellationException) throw ex
             val recovered = previousBase != null && previousBase.absolutePath != file.absolutePath && runCatching {
@@ -459,6 +680,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         hint = it.hint,
                         downloads = it.downloads,
                         catalogReady = it.catalogReady,
+                        capabilityId = it.capabilityId,
+                        capabilityPrompt = it.capabilityPrompt,
+                        mirrorPreference = it.mirrorPreference,
+                        capabilityPlans = it.capabilityPlans,
+                        capabilityInstall = it.capabilityInstall,
+                        modelProfile = it.modelProfile,
                         telemetry = it.telemetry,
                     )
                 }
@@ -536,6 +763,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             mmprojLabel = dest.name,
                         )
                     }
+                    scheduleModelProfile()
                 } catch (ex: Exception) {
                     if (ex is CancellationException) throw ex
                     pending.discard()
@@ -568,6 +796,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     uiState.update {
                         it.copy(busy = false, status = "", mmprojReady = false, mmprojLabel = "", pendingImage = null)
                     }
+                    scheduleModelProfile()
                     path?.let(images::removePending)
                 } catch (ex: Exception) {
                     if (ex is CancellationException) throw ex
@@ -720,7 +949,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     publishConversations()
                     val plan = planPrompt(
                         history.map { ContextMessage(it.role, it.text, it.imagePath) },
-                        cartridge?.manifest?.systemPrompt.orEmpty(),
+                        cartridge?.manifest?.systemPrompt?.takeIf { it.isNotBlank() }
+                            ?: snapshot.capabilityPrompt,
                         maxChars = 1800,
                         maxRounds = 3,
                     )

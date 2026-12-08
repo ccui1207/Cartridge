@@ -74,6 +74,11 @@ class MainActivity : ComponentActivity() {
                 onDownloadCatalog = viewModel::downloadCatalog,
                 onCancelCatalog = viewModel::cancelCatalog,
                 onMountCatalog = viewModel::mountCatalog,
+                onInstallCapability = viewModel::installCapability,
+                onActivateCapability = viewModel::activateCapability,
+                onCancelCapabilityInstall = viewModel::cancelCapabilityInstall,
+                onSelectMirror = viewModel::setMirrorPreference,
+                onPasteModelLink = viewModel::downloadPastedLink,
             )
         }
     }

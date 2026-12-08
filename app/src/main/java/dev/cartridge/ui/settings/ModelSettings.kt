@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.cartridge.displayName
+import dev.cartridge.data.catalog.MirrorPreference
 import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.engine.ThreadChoices
 import dev.cartridge.engine.vulkanOptionEnabled
@@ -47,6 +48,22 @@ import dev.cartridge.ui.theme.cartridgeColors
 import kotlinx.coroutines.delay
 
 private val UnloadInk = Color(0xFFC45C5C)
+
+@Composable
+internal fun MirrorPreferenceSettings(
+    selected: MirrorPreference,
+    onSelect: (MirrorPreference) -> Unit,
+) {
+    SettingsGroup("下载源") {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            CompactAction("自动", enabled = true, onClick = { onSelect(MirrorPreference.AUTO) }, inverse = selected == MirrorPreference.AUTO)
+            Spacer(Modifier.width(8.dp))
+            CompactAction("魔搭", enabled = true, onClick = { onSelect(MirrorPreference.MODELSCOPE_FIRST) }, inverse = selected == MirrorPreference.MODELSCOPE_FIRST)
+            Spacer(Modifier.width(8.dp))
+            CompactAction("HF", enabled = true, onClick = { onSelect(MirrorPreference.HUGGINGFACE_FIRST) }, inverse = selected == MirrorPreference.HUGGINGFACE_FIRST)
+        }
+    }
+}
 
 @Composable
 internal fun BaseModelSettings(
@@ -161,7 +178,7 @@ internal fun BaseModelSettings(
         }
         HairlineDivider()
         SettingsRow(onClick = onBrowseModels) {
-            Text("浏览推荐模型…", color = colors.ink, fontSize = 14.sp)
+            Text("能力中心…", color = colors.ink, fontSize = 14.sp)
         }
     }
 }

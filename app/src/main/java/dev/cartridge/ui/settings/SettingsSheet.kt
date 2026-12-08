@@ -44,8 +44,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.data.CatalogRepository
+import dev.cartridge.data.catalog.MirrorPreference
 import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.ui.ChatUiState
+import dev.cartridge.ui.catalog.CapabilityHub
 import dev.cartridge.ui.theme.cartridgeColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,12 +66,19 @@ internal fun SettingsSheet(
     onDownloadCatalog: (String) -> Unit,
     onCancelCatalog: (String) -> Unit,
     onMountCatalog: (String) -> Unit,
+    onInstallCapability: (String) -> Unit,
+    onActivateCapability: (String) -> Unit,
+    onCancelCapabilityInstall: () -> Unit,
+    onSelectMirror: (MirrorPreference) -> Unit,
+    onPasteModelLink: (String) -> Unit,
+    startOnCapabilities: Boolean = false,
 ) {
     val colors = cartridgeColors()
-    var hub by rememberSaveable { mutableStateOf<String?>(null) }
+    var hub by rememberSaveable { mutableStateOf(if (startOnCapabilities) "capabilities" else null) }
     val title = when (hub) {
         "models" -> "推荐模型"
         "cartridges" -> "示例卡带"
+        "capabilities" -> "能力中心"
         else -> "Settings"
     }
     ModalBottomSheet(
@@ -129,10 +138,23 @@ internal fun SettingsSheet(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 if (hub == null) {
-                    item { BaseModelSettings(state, onPickModel, onSelectThreads, onSelectBackend) { hub = "models" } }
+                    item {
+                        MirrorPreferenceSettings(state.mirrorPreference, onSelectMirror)
+                    }
+                    item { BaseModelSettings(state, onPickModel, onSelectThreads, onSelectBackend) { hub = "capabilities" } }
                     item { VisionSettings(state, onPickMmproj, onUnloadMmproj) }
-                    item { CartridgeSettings(state, onImportCartridge, onStartRename) { hub = "cartridges" } }
+                    item { CartridgeSettings(state, onImportCartridge, onStartRename) { hub = "capabilities" } }
                     item { SearchSettings(state, onSaveSearch) }
+                } else if (hub == "capabilities") {
+                    item {
+                        CapabilityHub(
+                            state = state,
+                            onInstall = onInstallCapability,
+                            onActivate = onActivateCapability,
+                            onCancel = onCancelCapabilityInstall,
+                            onPasteLink = onPasteModelLink,
+                        )
+                    }
                 } else {
                     val entries = if (hub == "models") CatalogRepository.catalog.models else CatalogRepository.catalog.cartridges
                     items(entries.size, key = { entries[it].id }) { index ->

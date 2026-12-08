@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -22,6 +23,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.cartridge.data.catalog.ArtifactType
+import dev.cartridge.data.catalog.MirrorPreference
+import dev.cartridge.ui.adaptive.MmprojGuide
+import dev.cartridge.ui.adaptive.RealtimeVoiceStage
+import dev.cartridge.ui.adaptive.UnboundRealtimeVoiceController
+import dev.cartridge.ui.adaptive.modalityBadge
+import dev.cartridge.ui.adaptive.showsImageCapture
+import dev.cartridge.ui.adaptive.showsMmprojGuide
+import dev.cartridge.ui.adaptive.showsVoiceStage
 import dev.cartridge.ui.chat.CartridgeRow
 import dev.cartridge.ui.chat.Composer
 import dev.cartridge.ui.chat.ModelGate
@@ -62,16 +72,28 @@ fun ChatScreen(
     onDownloadCatalog: (String) -> Unit,
     onCancelCatalog: (String) -> Unit,
     onMountCatalog: (String) -> Unit,
+    onInstallCapability: (String) -> Unit,
+    onActivateCapability: (String) -> Unit,
+    onCancelCapabilityInstall: () -> Unit,
+    onSelectMirror: (MirrorPreference) -> Unit,
+    onPasteModelLink: (String) -> Unit,
 ) {
     CartridgeTheme {
         val colors = cartridgeColors()
         val drawerState = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         var settingsOpen by rememberSaveable { mutableStateOf(false) }
+        var openCapabilities by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(settingsOpen) {
             if (settingsOpen) onProbeVulkan()
         }
         var renameId by rememberSaveable { mutableStateOf<String?>(null) }
+        val voice = remember { UnboundRealtimeVoiceController() }
+        val badge = if (state.modelReady) modalityBadge(state.modelProfile.modality) else null
+        val visionPlan = state.capabilityPlans["vision"]
+        val offerMmprojDownload = showsMmprojGuide(state.modelProfile) &&
+            visionPlan?.reusedArtifacts?.any { it.type == ArtifactType.BASE_MODEL } == true &&
+            visionPlan.missingArtifacts.any { it.type == ArtifactType.MMPROJ }
         ModalNavigationDrawer(
             drawerState = drawerState,
             scrimColor = Color.Black.copy(alpha = 0.32f),
@@ -96,8 +118,17 @@ fun ChatScreen(
             ) { _ ->
                 Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     TitleBar(
+                        modelLabel = if (state.modelReady) state.modelLabel else "",
+                        modalityBadge = badge,
                         onMenu = { scope.launch { drawerState.open() } },
-                        onSettings = { settingsOpen = true },
+                        onSettings = {
+                            openCapabilities = false
+                            settingsOpen = true
+                        },
+                        onCapabilities = {
+                            openCapabilities = true
+                            settingsOpen = true
+                        },
                     )
                     TelemetryBar(state.telemetry, Modifier.padding(horizontal = 16.dp))
                     if (state.modelReady) {
@@ -138,9 +169,31 @@ fun ChatScreen(
                     }
                     if (!state.modelReady) {
                         ModelGate(state, Modifier.weight(1f))
+                    } else if (showsVoiceStage(state.modelProfile)) {
+                        RealtimeVoiceStage(voice, Modifier.weight(1f)) {
+                            Transcript(state, Modifier.fillMaxSize())
+                        }
+                        Composer(state, onDraft, onSend, onStop, onPickImage, onClearImage, imageEnabled = false) {
+                            if (!onToggleSearch()) settingsOpen = true
+                        }
                     } else {
+                        if (showsMmprojGuide(state.modelProfile)) {
+                            MmprojGuide(
+                                offerDownload = offerMmprojDownload,
+                                onDownload = { onInstallCapability("vision") },
+                                onBind = onPickMmproj,
+                            )
+                        }
                         Transcript(state, Modifier.weight(1f))
-                        Composer(state, onDraft, onSend, onStop, onPickImage, onClearImage) {
+                        Composer(
+                            state,
+                            onDraft,
+                            onSend,
+                            onStop,
+                            onPickImage,
+                            onClearImage,
+                            imageEnabled = showsImageCapture(state.modelProfile),
+                        ) {
                             if (!onToggleSearch()) settingsOpen = true
                         }
                     }
@@ -170,6 +223,12 @@ fun ChatScreen(
                     onDownloadCatalog = onDownloadCatalog,
                     onCancelCatalog = onCancelCatalog,
                     onMountCatalog = onMountCatalog,
+                    onInstallCapability = onInstallCapability,
+                    onActivateCapability = onActivateCapability,
+                    onCancelCapabilityInstall = onCancelCapabilityInstall,
+                    onSelectMirror = onSelectMirror,
+                    onPasteModelLink = onPasteModelLink,
+                    startOnCapabilities = openCapabilities,
                 )
             }
             if (renameId != null) {

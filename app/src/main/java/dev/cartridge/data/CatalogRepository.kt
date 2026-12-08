@@ -169,9 +169,8 @@ private const val Q4KM_SHA = "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fb
 private const val VL_SHA = "d02fe9b69ad8cadbbd228e387667af66612c44bed29ffc8eb1e7caf9ac486c12"
 
 /**
- * Official Qwen / ggml-org LFS hashes. Starter cartridges point at the GitHub
- * release; those assets are not published yet, so their checksums stay placeholders
- * and a mismatched body is deleted.
+ * Official Qwen / ggml-org LFS hashes. Downloads are ModelScope or Hugging Face
+ * only. Unpublished cartridge placeholders are not offered.
  */
 private val BUILTIN_JSON = """
 {
@@ -230,29 +229,6 @@ private val BUILTIN_JSON = """
       "base_sha256": "$VL_SHA"
     }
   ],
-  "cartridges": [
-    {
-      "id": "json-extractor",
-      "name": "严格 JSON 提取器",
-      "summary": "示例包发布后可下载。只输出 JSON，适配 Qwen2.5-3B Q4_K_M。",
-      "quant": "LoRA",
-      "bytes": 0,
-      "url": "https://github.com/ccui1207/Cartridge/releases/download/v0.3.0/json-extractor.cartridge",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
-      "file_name": "json-extractor.cartridge",
-      "base_sha256": "$Q4KM_SHA"
-    },
-    {
-      "id": "brief-zh",
-      "name": "简短中文回答",
-      "summary": "示例包发布后可下载。回答保持简短，适配 Qwen2.5-3B Q4_K_M。",
-      "quant": "LoRA",
-      "bytes": 0,
-      "url": "https://github.com/ccui1207/Cartridge/releases/download/v0.3.0/brief-zh.cartridge",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
-      "file_name": "brief-zh.cartridge",
-      "base_sha256": "$Q4KM_SHA"
-    }
-  ]
+  "cartridges": []
 }
 """

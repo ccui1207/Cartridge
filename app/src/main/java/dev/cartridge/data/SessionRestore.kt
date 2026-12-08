@@ -4,6 +4,7 @@ import android.content.Context
 import dev.cartridge.cartridge.CartridgeArchive
 import dev.cartridge.cartridge.InstalledCartridge
 import dev.cartridge.cartridge.sha256
+import dev.cartridge.data.catalog.MirrorPreference
 import dev.cartridge.engine.InferenceBackend
 import java.io.File
 
@@ -102,6 +103,29 @@ internal class SessionPreferences(context: Context) {
         preferences.edit().putString("inference_backend", backend.wire).apply()
     }
 
+    fun readMirror(): MirrorPreference = when (preferences.getString("mirror_preference", null)) {
+        "modelscope" -> MirrorPreference.MODELSCOPE_FIRST
+        "huggingface" -> MirrorPreference.HUGGINGFACE_FIRST
+        else -> MirrorPreference.AUTO
+    }
+
+    fun saveMirror(preference: MirrorPreference) {
+        val wire = when (preference) {
+            MirrorPreference.MODELSCOPE_FIRST -> "modelscope"
+            MirrorPreference.HUGGINGFACE_FIRST -> "huggingface"
+            MirrorPreference.AUTO -> "auto"
+        }
+        preferences.edit().putString("mirror_preference", wire).apply()
+    }
+
+    fun readCapability(): String? = preferences.getString("active_capability_id", null)?.takeIf { it.isNotBlank() }
+
+    fun saveCapability(id: String?) {
+        val editor = preferences.edit()
+        if (id.isNullOrBlank()) editor.remove("active_capability_id") else editor.putString("active_capability_id", id)
+        editor.apply()
+    }
+
     fun vulkanInitPending(): Boolean = preferences.getBoolean("vulkan_init_pending", false)
 
     /** Synchronous. A crash after this line is visible on the next cold start. */
@@ -128,6 +152,7 @@ internal class SessionPreferences(context: Context) {
             .remove("base_model_sha256")
             .remove("last_cartridge_id")
             .remove("mmproj_path")
+            .remove("active_capability_id")
             .apply()
     }
 }

@@ -150,6 +150,7 @@ internal suspend fun runDownload(
     fallbackTotal: Long,
     report: (DownloadStatus) -> Unit,
     isCancelled: () -> Boolean = { false },
+    verifySha: Boolean = true,
 ): DownloadStatus {
     destination.parentFile?.mkdirs()
     val tmp = File(destination.parentFile, destination.name + ".tmp")
@@ -194,13 +195,15 @@ internal suspend fun runDownload(
         }
         report(DownloadStatus.Verifying)
         if (!tmp.isFile) return failed(report, "下载内容为空")
-        val actual = sha256(tmp)
-        if (!actual.equals(expectedSha256, ignoreCase = true)) {
-            tmp.delete()
-            destination.delete()
-            val error = DownloadStatus.Error("SHA-256 不匹配，已删除损坏文件")
-            report(error)
-            return error
+        if (verifySha) {
+            val actual = sha256(tmp)
+            if (!actual.equals(expectedSha256, ignoreCase = true)) {
+                tmp.delete()
+                destination.delete()
+                val error = DownloadStatus.Error("SHA-256 不匹配，已删除损坏文件")
+                report(error)
+                return error
+            }
         }
         if (destination.exists() && !destination.delete()) {
             return failed(report, "无法替换已有文件")
@@ -217,6 +220,62 @@ internal suspend fun runDownload(
     } catch (ex: Exception) {
         return failed(report, ex.message ?: "下载失败")
     }
+}
+
+internal fun mirrorFailureCanRetry(status: DownloadStatus): Boolean {
+    val message = (status as? DownloadStatus.Error)?.message.orEmpty()
+    if (message.isEmpty()) return false
+    return message.contains("HTTP") ||
+        message.contains("SHA-256") ||
+        message.contains("超时") ||
+        message.contains("timed out", ignoreCase = true) ||
+        message.contains("timeout", ignoreCase = true) ||
+        message.contains("UnknownHost") ||
+        message.contains("下载失败") ||
+        message.contains("连接")
+}
+
+/**
+ * Tries [mirrors] in preference order. A timeout, DNS failure, non-success HTTP status,
+ * or SHA-256 mismatch moves to the next mirror. A bad checksum already deletes `.tmp`.
+ */
+internal suspend fun runMirroredDownload(
+    transport: DownloadTransport,
+    destination: File,
+    mirrors: List<dev.cartridge.data.catalog.DownloadMirror>,
+    preference: dev.cartridge.data.catalog.MirrorPreference,
+    expectedSha256: String,
+    fallbackTotal: Long,
+    report: (DownloadStatus) -> Unit,
+    onMirror: (dev.cartridge.data.catalog.DownloadMirror) -> Unit = {},
+    isCancelled: () -> Boolean = { false },
+    verifySha: Boolean = true,
+): DownloadStatus {
+    val ordered = dev.cartridge.data.catalog.orderMirrors(mirrors, preference)
+    if (ordered.isEmpty()) return failed(report, "没有可用的下载源")
+    var last: DownloadStatus = DownloadStatus.Error("没有可用的下载源")
+    val tmp = File(destination.parentFile, destination.name + ".tmp")
+    for ((index, mirror) in ordered.withIndex()) {
+        if (index > 0 && tmp.isFile) {
+            val expected = fallbackTotal
+            if (expected > 0L && tmp.length() > expected) tmp.delete()
+        }
+        onMirror(mirror)
+        val status = runDownload(
+            transport = transport,
+            destination = destination,
+            url = mirror.url,
+            expectedSha256 = expectedSha256,
+            fallbackTotal = fallbackTotal,
+            report = report,
+            isCancelled = isCancelled,
+            verifySha = verifySha,
+        )
+        if (status is DownloadStatus.Completed) return status
+        last = status
+        if (index == ordered.lastIndex || !mirrorFailureCanRetry(status)) return status
+    }
+    return last
 }
 
 private fun failed(report: (DownloadStatus) -> Unit, message: String): DownloadStatus {

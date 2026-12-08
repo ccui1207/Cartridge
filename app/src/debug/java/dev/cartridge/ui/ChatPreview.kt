@@ -43,5 +43,10 @@ private fun ChatPreview() {
         onDownloadCatalog = {},
         onCancelCatalog = {},
         onMountCatalog = {},
+        onInstallCapability = {},
+        onActivateCapability = {},
+        onCancelCapabilityInstall = {},
+        onSelectMirror = {},
+        onPasteModelLink = {},
     )
 }
