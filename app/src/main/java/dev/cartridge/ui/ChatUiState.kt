@@ -1,6 +1,7 @@
 package dev.cartridge.ui
 
 import dev.cartridge.cartridge.InstalledCartridge
+import dev.cartridge.context.PromptTemplate
 import dev.cartridge.data.catalog.DependencyPlan
 import dev.cartridge.data.catalog.MirrorPreference
 import dev.cartridge.data.catalog.RemoteRepoResult
@@ -93,6 +94,8 @@ data class ChatUiState(
     val catalogReady: Set<String> = emptySet(),
     val capabilityId: String? = null,
     val capabilityPrompt: String = "",
+    /** Manual prompt format for the active model; AUTO uses the model template then a guess. */
+    val promptTemplate: PromptTemplate = PromptTemplate.AUTO,
     val mirrorPreference: MirrorPreference = MirrorPreference.AUTO,
     val capabilityPlans: Map<String, DependencyPlan> = emptyMap(),
     val capabilityInstall: CapabilityInstallProgress? = null,

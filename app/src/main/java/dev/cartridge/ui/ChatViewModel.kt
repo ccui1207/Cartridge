@@ -18,7 +18,13 @@ import dev.cartridge.cartridge.encodeCartridgeNames
 import dev.cartridge.cartridge.normalizeCustomName
 import dev.cartridge.cartridge.sha256
 import dev.cartridge.context.ContextMessage
+import dev.cartridge.context.PromptTemplate
+import dev.cartridge.context.PromptTurn
+import dev.cartridge.context.StreamStopFilter
+import dev.cartridge.context.guessPromptTemplate
 import dev.cartridge.context.planPrompt
+import dev.cartridge.context.promptStopStrings
+import dev.cartridge.context.renderPromptTemplate
 import dev.cartridge.data.CatalogKind
 import dev.cartridge.data.CatalogRepository
 import dev.cartridge.data.ChatImageStore
@@ -26,12 +32,15 @@ import dev.cartridge.data.ConversationStore
 import dev.cartridge.data.MessageEntity
 import dev.cartridge.data.ModelFiles
 import dev.cartridge.data.ModelLibraryStore
+import dev.cartridge.data.ModelTuning
+import dev.cartridge.data.ModelTuningStore
 import dev.cartridge.data.RestoredSession
 import dev.cartridge.data.SessionEntity
 import dev.cartridge.data.SessionPreferences
 import dev.cartridge.data.StoredModel
 import dev.cartridge.data.availableModels
 import dev.cartridge.data.cartridgeDatabase
+import dev.cartridge.data.updateTuning
 import dev.cartridge.data.catalog.ArtifactAvailability
 import dev.cartridge.data.catalog.ArtifactType
 import dev.cartridge.data.catalog.CapabilityCatalog
@@ -91,6 +100,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var names: Map<String, String> = decodeCartridgeNames(sessions.readNames())
     private val modelLibrary = ModelLibraryStore(application)
     @Volatile private var storedModels: List<StoredModel> = modelLibrary.read()
+    private val tuningStore = ModelTuningStore(application)
+    @Volatile private var tunings: Map<String, ModelTuning> = tuningStore.read()
     private var activeSessionId: Long? = null
     @Volatile private var runId = 0L
     private val webSearch = WebSearchRepository()
@@ -487,6 +498,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         rememberLoadedModel(restored, mounted?.manifest?.id)
+        publishTuning(restored.sha256)
+    }
+
+    /** Applies the stored prompt format for the active model, or AUTO when none was saved. */
+    private fun publishTuning(sha256: String) {
+        val template = PromptTemplate.fromId(tunings[sha256.lowercase()]?.template)
+        uiState.update { it.copy(promptTemplate = template) }
+    }
+
+    fun setPromptTemplate(template: PromptTemplate) {
+        val sha = uiState.value.modelSha256
+        if (sha.isBlank()) return
+        tunings = updateTuning(tunings, sha) {
+            it.copy(template = template.id.takeUnless { id -> id == PromptTemplate.AUTO.id })
+        }
+        tuningStore.write(tunings)
+        uiState.update { it.copy(promptTemplate = template) }
     }
 
     fun importCartridge(uri: Uri) {
@@ -1300,7 +1328,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         ChatMessage(turn.role, content)
                     }
-                    val prompt = renderPrompt(promptTurns, plan.system)
+                    val rendered = renderPrompt(promptTurns, plan.system)
+                    val prompt = rendered.text
+                    val stopFilter = StreamStopFilter(promptStopStrings(rendered.template))
+                    fun tokenWithStops(piece: String): Boolean {
+                        val safe = stopFilter.push(piece)
+                        if (safe.isNotEmpty() && !token(safe)) return false
+                        return !stopFilter.stopped
+                    }
                     val temperature = cartridge?.manifest?.sampling?.temperature ?: 0.8f
                     val topP = cartridge?.manifest?.sampling?.topP ?: 0.9f
                     if (!alive()) return@withLock
@@ -1318,14 +1353,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                     showPhase(generationId, StatusEncoding) { scope.isActive }
                                 }
 
-                                override fun onToken(piece: String): Boolean = token(piece)
+                                override fun onToken(piece: String): Boolean = tokenWithStops(piece)
                             },
                         )
                     } else {
                         NativeEngine.generateStream(prompt, temperature, topP, 512, sessionId, plan.system) { piece ->
-                            token(piece)
+                            tokenWithStops(piece)
                         }
                     }
+                    val tail = stopFilter.flush()
+                    if (tail.isNotEmpty()) token(tail)
                 } catch (ex: Exception) {
                     if (ex is CancellationException) throw ex
                     val raw = ex.message ?: "生成失败"
@@ -1829,7 +1866,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         uiState.update { it.copy(library = storedModels.map(::libraryModel)) }
     }
 
-    private fun renderPrompt(turns: List<ChatMessage>, system: String): String {
+    private data class RenderedPrompt(val text: String, val template: PromptTemplate)
+
+    /**
+     * Template chain: an explicit user choice wins, then the model's own template, then a
+     * family guess, and only then the ChatML fallback inside [renderPromptTemplate].
+     */
+    private fun renderPrompt(turns: List<ChatMessage>, system: String): RenderedPrompt {
+        val override = uiState.value.promptTemplate
+        val promptTurns = turns.map { PromptTurn(it.role, it.text) }
+        if (override != PromptTemplate.AUTO) {
+            return RenderedPrompt(renderPromptTemplate(override, system, promptTurns), override)
+        }
         val roles = ArrayList<String>(turns.size + 1)
         val contents = ArrayList<String>(turns.size + 1)
         if (system.isNotBlank()) {
@@ -1840,17 +1888,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             roles += turn.role
             contents += turn.text
         }
-        return try {
+        val native = runCatching {
             NativeEngine.applyChatTemplate(roles.toTypedArray(), contents.toTypedArray())
-        } catch (_: RuntimeException) {
-            buildString {
-                for (index in roles.indices) {
-                    append("<|im_start|>").append(roles[index]).append('\n')
-                    append(contents[index].trim()).append("<|im_end|>\n")
-                }
-                append("<|im_start|>assistant\n")
-            }
-        }
+        }.getOrNull()
+        if (native != null) return RenderedPrompt(native, PromptTemplate.AUTO)
+        val guessed = guessPromptTemplate(uiState.value.modelProfile.architecture, uiState.value.modelLabel)
+        return RenderedPrompt(renderPromptTemplate(guessed, system, promptTurns), guessed)
     }
 }
 

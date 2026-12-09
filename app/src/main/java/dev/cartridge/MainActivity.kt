@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
                 onSaveSearch = viewModel::saveSearch,
                 onSelectThreads = viewModel::setThreads,
                 onSelectBackend = viewModel::setBackend,
+                onSelectTemplate = viewModel::setPromptTemplate,
                 onProbeVulkan = viewModel::probeVulkanDevice,
                 onDownloadCatalog = { requestDownload("catalog:$it") },
                 onCancelCatalog = viewModel::cancelCatalog,

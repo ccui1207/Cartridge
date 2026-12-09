@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.cartridge.context.PromptTemplate
 import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.engine.vulkanOptionEnabled
 import dev.cartridge.ui.ChatUiState
@@ -51,6 +52,7 @@ internal fun SettingsSheet(
     onSelectThreads: (Int) -> Unit,
     onSelectBackend: (InferenceBackend) -> Unit,
     onToggleSearch: () -> Boolean,
+    onSelectTemplate: (PromptTemplate) -> Unit,
 ) {
     val colors = cartridgeColors()
     val controls = resolveSettingsControlsState(
@@ -107,6 +109,7 @@ internal fun SettingsSheet(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 item { InferenceEngineSettings(state, controls, onSelectThreads, onSelectBackend) }
+                item { ModelTuningSettings(state, onSelectTemplate) }
                 item { AssistantSettings(state, controls, onSaveSearch, onToggleSearch) }
             }
         }

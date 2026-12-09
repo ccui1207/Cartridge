@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.data.catalog.ArtifactType
+import dev.cartridge.context.PromptTemplate
 import dev.cartridge.data.catalog.MirrorPreference
 import dev.cartridge.data.voice.RealtimeVoiceController
 import dev.cartridge.ui.adaptive.MmprojGuide
@@ -78,6 +79,7 @@ fun ChatScreen(
     onSaveSearch: (String, String, String) -> Unit,
     onSelectThreads: (Int) -> Unit,
     onSelectBackend: (InferenceBackend) -> Unit,
+    onSelectTemplate: (PromptTemplate) -> Unit,
     onProbeVulkan: () -> Unit,
     onDownloadCatalog: (String) -> Unit,
     onCancelCatalog: (String) -> Unit,
@@ -238,6 +240,7 @@ fun ChatScreen(
                     onSaveSearch = onSaveSearch,
                     onSelectThreads = onSelectThreads,
                     onSelectBackend = onSelectBackend,
+                    onSelectTemplate = onSelectTemplate,
                     onToggleSearch = onToggleSearch,
                 )
             }

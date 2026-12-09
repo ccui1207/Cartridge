@@ -102,6 +102,7 @@ private fun PreviewHost(state: ChatUiState) {
         onSaveSearch = { _, _, _ -> },
         onSelectThreads = {},
         onSelectBackend = {},
+        onSelectTemplate = {},
         onProbeVulkan = {},
         onDownloadCatalog = {},
         onCancelCatalog = {},
