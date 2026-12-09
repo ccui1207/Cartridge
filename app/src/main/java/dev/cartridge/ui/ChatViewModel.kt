@@ -1,9 +1,11 @@
 package dev.cartridge.ui
 
 import android.app.Application
+import android.content.ContentResolver
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -55,6 +57,7 @@ import dev.cartridge.data.download.DownloadCoordinator
 import dev.cartridge.data.dropModel
 import dev.cartridge.data.installedCatalogIds
 import dev.cartridge.data.modality.GgufHeaderInspector
+import dev.cartridge.data.modality.buildImportReport
 import dev.cartridge.data.modality.detectModelModality
 import dev.cartridge.data.upsertModel
 import dev.cartridge.data.voice.AndroidRealtimeVoiceController
@@ -102,6 +105,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var storedModels: List<StoredModel> = modelLibrary.read()
     private val tuningStore = ModelTuningStore(application)
     @Volatile private var tunings: Map<String, ModelTuning> = tuningStore.read()
+    private var pendingImportUri: Uri? = null
     private var activeSessionId: Long? = null
     @Volatile private var runId = 0L
     private val webSearch = WebSearchRepository()
@@ -284,6 +288,55 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadModel(uri: Uri) {
+        if (uiState.value.busy) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val resolver = getApplication<Application>().contentResolver
+            val name = modelDisplayName(resolver, uri)
+            val size = modelSize(resolver, uri)
+            val header = runCatching {
+                resolver.openInputStream(uri)?.use { GgufHeaderInspector.inspect(it) }
+            }.getOrNull()
+            val report = buildImportReport(name, size, header)
+            pendingImportUri = uri
+            uiState.update { it.copy(pendingImport = report, error = "") }
+        }
+    }
+
+    fun confirmImport() {
+        val uri = pendingImportUri ?: return
+        pendingImportUri = null
+        uiState.update { it.copy(pendingImport = null) }
+        importModel(uri)
+    }
+
+    fun cancelImport() {
+        pendingImportUri = null
+        uiState.update { it.copy(pendingImport = null) }
+    }
+
+    private fun modelDisplayName(resolver: ContentResolver, uri: Uri): String {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) {
+                    cursor.getString(index)?.takeIf { it.isNotBlank() }?.let { return it }
+                }
+            }
+        }
+        return uri.lastPathSegment ?: "model.gguf"
+    }
+
+    private fun modelSize(resolver: ContentResolver, uri: Uri): Long {
+        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (index >= 0 && !cursor.isNull(index)) return cursor.getLong(index)
+            }
+        }
+        return -1L
+    }
+
+    private fun importModel(uri: Uri) {
         if (uiState.value.busy) return
         uiState.update { it.copy(busy = true, error = "", status = "正在复制基座模型") }
         NativeEngine.cancel()

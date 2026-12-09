@@ -8,6 +8,7 @@ import dev.cartridge.data.catalog.RemoteRepoResult
 import dev.cartridge.data.download.CapabilityInstallProgress
 import dev.cartridge.data.download.DownloadStatus
 import dev.cartridge.data.modality.DetectedModelProfile
+import dev.cartridge.data.modality.ModelImportReport
 import dev.cartridge.data.modality.ModelModality
 import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.search.SourceLink
@@ -63,6 +64,8 @@ data class ChatUiState(
     val modelSha256: String = "",
     val modelBytes: Long = 0,
     val modelReady: Boolean = false,
+    /** Non-null while the import confirmation dialog is open. */
+    val pendingImport: ModelImportReport? = null,
     /** True while the app is mapping the restored base at launch, before the gate decision. */
     val restoringBase: Boolean = false,
     val status: String = "",

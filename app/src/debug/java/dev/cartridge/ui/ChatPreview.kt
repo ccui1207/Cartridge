@@ -83,6 +83,8 @@ private fun PreviewHost(state: ChatUiState) {
         voice = UnboundRealtimeVoiceController(),
         onRequestListening = {},
         onPickModel = {},
+        onConfirmImport = {},
+        onCancelImport = {},
         onBeginTrial = {},
         onImportCartridge = {},
         onMount = {},

@@ -103,6 +103,8 @@ class MainActivity : ComponentActivity() {
                     viewModel.onPickerOpened()
                     pickModel.launch(arrayOf("*/*"))
                 },
+                onConfirmImport = viewModel::confirmImport,
+                onCancelImport = viewModel::cancelImport,
                 onImportCartridge = {
                     viewModel.onPickerOpened()
                     pickCartridge.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))

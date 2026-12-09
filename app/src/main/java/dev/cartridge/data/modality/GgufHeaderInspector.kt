@@ -1,14 +1,20 @@
 package dev.cartridge.data.modality
 
 import java.io.File
+import java.io.InputStream
 import java.io.RandomAccessFile
 
 internal data class GgufHeader(
     val valid: Boolean,
+    val version: Int = 0,
     val architecture: String? = null,
     val name: String? = null,
     val hasVisionEncoder: Boolean? = null,
     val hasAudioEncoder: Boolean? = null,
+    val hasChatTemplate: Boolean = false,
+    val contextLength: Int? = null,
+    val splitCount: Int? = null,
+    val fileType: Int? = null,
 )
 
 /**
@@ -38,6 +44,23 @@ internal object GgufHeaderInspector {
         }
     }
 
+    /** Reads the header from a content URI without copying the whole model first. */
+    fun inspect(input: InputStream): GgufHeader {
+        val buffer = ByteArray(MAX_BYTES)
+        var read = 0
+        try {
+            while (read < buffer.size) {
+                val count = input.read(buffer, read, buffer.size - read)
+                if (count < 0) break
+                read += count
+            }
+        } catch (_: Exception) {
+            return GgufHeader(false)
+        }
+        if (read < 24) return GgufHeader(false)
+        return inspect(if (read == buffer.size) buffer else buffer.copyOf(read))
+    }
+
     fun inspect(bytes: ByteArray): GgufHeader = try {
         parse(bytes)
     } catch (_: Exception) {
@@ -49,7 +72,8 @@ internal object GgufHeaderInspector {
         val magic = cursor.u32() ?: return GgufHeader(false)
         if (magic != MAGIC) return GgufHeader(false)
         val version = cursor.u32() ?: return GgufHeader(false)
-        if (version != 3) return GgufHeader(false)
+        // Only the current layout is parsed; the caller reports older versions explicitly.
+        if (version != 3) return GgufHeader(valid = false, version = version)
         if (cursor.u64() == null) return GgufHeader(false)
         val kvCount = cursor.u64() ?: return GgufHeader(false)
         if (kvCount < 0L) return GgufHeader(false)
@@ -57,6 +81,10 @@ internal object GgufHeaderInspector {
         var name: String? = null
         var vision: Boolean? = null
         var audio: Boolean? = null
+        var template = false
+        var context: Int? = null
+        var split: Int? = null
+        var fileType: Int? = null
         val limit = minOf(kvCount, MAX_KEYS.toLong())
         var index = 0L
         while (index < limit) {
@@ -66,19 +94,49 @@ internal object GgufHeaderInspector {
             val key = keyBytes.toString(Charsets.UTF_8)
             val type = cursor.u32() ?: break
             val value = cursor.payload(type) ?: break
-            when (key) {
-                "general.architecture" -> if (value is String) architecture = value
-                "general.name" -> if (value is String) name = value
-                "clip.has_vision_encoder" -> if (value is Boolean) vision = value
-                "clip.has_audio_encoder" -> if (value is Boolean) audio = value
+            when {
+                key == "general.architecture" -> architecture = value as? String
+                key == "general.name" -> name = value as? String
+                key == "clip.has_vision_encoder" -> vision = value as? Boolean
+                key == "clip.has_audio_encoder" -> audio = value as? Boolean
+                key == "tokenizer.chat_template" -> template = (value as? String)?.isNotBlank() == true
+                key == "split.count" -> split = value.asInt()
+                key == "general.file_type" -> fileType = value.asInt()
+                architecture != null && key == "$architecture.context_length" -> context = value.asInt()
             }
             index += 1
         }
-        return GgufHeader(true, architecture, name, vision, audio)
+        return GgufHeader(
+            valid = true,
+            version = version,
+            architecture = architecture,
+            name = name,
+            hasVisionEncoder = vision,
+            hasAudioEncoder = audio,
+            hasChatTemplate = template,
+            contextLength = context,
+            splitCount = split,
+            fileType = fileType,
+        )
+    }
+
+    private fun Any?.asInt(): Int? = when (this) {
+        is Int -> this
+        is Long -> takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+        else -> null
     }
 
     private class Cursor(private val bytes: ByteArray) {
         private var pos = 0
+
+        fun u16(): Int? {
+            if (pos + 2 > bytes.size) return null
+            val value = (bytes[pos].toInt() and 0xFF) or ((bytes[pos + 1].toInt() and 0xFF) shl 8)
+            pos += 2
+            return value
+        }
+
+        fun i16(): Int? = u16()?.let { if (it >= 0x8000) it - 0x10000 else it }
 
         fun u32(): Int? {
             if (pos + 4 > bytes.size) return null
@@ -89,6 +147,8 @@ internal object GgufHeaderInspector {
             pos += 4
             return value
         }
+
+        fun i32(): Int? = u32()
 
         fun u64(): Long? {
             if (pos + 8 > bytes.size) return null
@@ -108,19 +168,34 @@ internal object GgufHeaderInspector {
         }
 
         fun payload(type: Int): Any? = when (type) {
-            0, 1, 7 -> {
-                if (pos >= bytes.size) null else {
-                    val raw = bytes[pos].toInt() and 0xFF
-                    pos += 1
-                    if (type == 7) raw != 0 else raw
-                }
+            0 -> u8Unsigned()
+            1 -> u8Unsigned()?.let { if (it >= 0x80) it - 0x100 else it }
+            2 -> u16()
+            3 -> i16()
+            4 -> u32()
+            5 -> i32()
+            6 -> skip(4)?.let { 0f }
+            7 -> {
+                val raw = u8Unsigned() ?: return null
+                raw != 0
             }
-            2, 3 -> if (skip(2)) 0 else null
-            4, 5, 6 -> if (skip(4)) 0 else null
-            10, 11, 12 -> if (skip(8)) 0 else null
             8 -> string()
             9 -> array()
+            10 -> u64()
+            11 -> u64()
+            12 -> skip(8)?.let { 0.0 }
             else -> null
+        }
+
+        private fun u8Unsigned(): Int? {
+            if (pos >= bytes.size) return null
+            return bytes[pos++].toInt() and 0xFF
+        }
+
+        private fun skip(count: Int): Boolean? {
+            if (pos + count > bytes.size) return null
+            pos += count
+            return true
         }
 
         private fun string(): String? {
@@ -140,12 +215,6 @@ internal object GgufHeaderInspector {
                 index += 1
             }
             return count
-        }
-
-        private fun skip(count: Int): Boolean {
-            if (pos + count > bytes.size) return false
-            pos += count
-            return true
         }
     }
 }

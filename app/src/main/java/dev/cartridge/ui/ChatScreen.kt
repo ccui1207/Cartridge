@@ -39,6 +39,7 @@ import dev.cartridge.cartridge.displayName
 import dev.cartridge.ui.catalog.ModelHubSheet
 import dev.cartridge.ui.chat.CartridgePickerSheet
 import dev.cartridge.ui.chat.Composer
+import dev.cartridge.ui.chat.ImportReportDialog
 import dev.cartridge.ui.chat.ModelGate
 import dev.cartridge.ui.chat.StartupLoading
 import dev.cartridge.ui.chat.TitleBar
@@ -60,6 +61,8 @@ fun ChatScreen(
     voice: RealtimeVoiceController,
     onRequestListening: () -> Unit,
     onPickModel: () -> Unit,
+    onConfirmImport: () -> Unit,
+    onCancelImport: () -> Unit,
     onBeginTrial: () -> Unit,
     onImportCartridge: () -> Unit,
     onMount: (String) -> Unit,
@@ -290,6 +293,13 @@ fun ChatScreen(
                         onImportCartridge()
                     },
                     onRename = { renameId = it },
+                )
+            }
+            state.pendingImport?.let { report ->
+                ImportReportDialog(
+                    report = report,
+                    onConfirm = onConfirmImport,
+                    onDismiss = onCancelImport,
                 )
             }
             if (renameId != null) {
