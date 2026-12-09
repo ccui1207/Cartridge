@@ -59,13 +59,12 @@ class ModelImportReportTest {
     }
 
     @Test
-    fun splitModelsAreBlockedByHeaderOrName() {
-        assertTrue(
-            !buildImportReport("a.gguf", 1_000L, header(splitCount = 4)).canImport,
-        )
-        assertTrue(
-            !buildImportReport("model-00001-of-00004.gguf", 1_000L, header()).canImport,
-        )
+    fun splitModelsNeedTheWholeGroup() {
+        assertFalse(buildImportReport("a.gguf", 1_000L, header(splitCount = 4)).canImport)
+        assertFalse(buildImportReport("model-00001-of-00004.gguf", 1_000L, header()).canImport)
+        val complete = buildImportReport("model-00001-of-00004.gguf", 4_000L, header(splitCount = 4), shards = 4)
+        assertTrue(complete.canImport)
+        assertTrue(complete.warnings.any { it.contains("分片") })
         assertTrue(buildImportReport("a.gguf", 1_000L, header()).canImport)
     }
 

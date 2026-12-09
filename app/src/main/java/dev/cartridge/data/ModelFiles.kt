@@ -14,11 +14,20 @@ internal class ModelFiles(private val files: File, private val resolver: Content
     private val cartridges = File(files, "cartridges")
 
     fun newBase(uri: Uri): File {
+        val directory = newImportDirectory()
+        return File(directory, displayName(uri))
+    }
+
+    /** Creates an empty `models/import-XXXX` workspace for a local copy. */
+    fun newImportDirectory(): File {
+        models.mkdirs()
+        return Files.createTempDirectory(models.toPath(), "import-").toFile()
+    }
+
+    fun displayName(uri: Uri): String {
         val name = resolver.displayName(uri).replace('\\', '/').substringAfterLast('/')
             .take(80).takeUnless { it.isBlank() || it == "." || it == ".." } ?: "base.gguf"
-        models.mkdirs()
-        val directory = Files.createTempDirectory(models.toPath(), "import-").toFile()
-        return File(directory, name)
+        return name
     }
 
     fun copy(uri: Uri, destination: File, onBytes: (Long) -> Unit = {}) {
@@ -47,13 +56,16 @@ internal class ModelFiles(private val files: File, private val resolver: Content
     fun removeBase(base: File?) {
         if (base == null) return
         val workspace = base.parentFile?.takeIf { it.parentFile == models && it.name.startsWith("import-") }
-        if (workspace != null || base == File(models, "base.gguf")) base.delete()
+        if (workspace != null || base == File(models, "base.gguf")) {
+            (splitSiblings(base) ?: listOf(base)).forEach { it.delete() }
+        }
         workspace?.delete()
     }
 
     fun discardBase(candidate: File?) {
-        candidate?.delete()
-        candidate?.parentFile?.delete()
+        if (candidate == null) return
+        val workspace = candidate.parentFile?.takeIf { it.parentFile == models && it.name.startsWith("import-") }
+        if (workspace != null) workspace.deleteRecursively() else candidate.delete()
     }
 
     /** True for a transient copy made by a local import (`models/import-XXXX/<name>`). */
@@ -67,7 +79,12 @@ internal class ModelFiles(private val files: File, private val resolver: Content
         val root = models.canonicalFile
         val target = runCatching { File(path).canonicalFile }.getOrNull() ?: return false
         if (target == root || !target.toPath().startsWith(root.toPath())) return false
-        val deleted = target.delete()
+        var deleted = false
+        for (file in splitSiblings(target) ?: listOf(target)) {
+            val canonical = runCatching { file.canonicalFile }.getOrNull() ?: continue
+            if (!canonical.toPath().startsWith(root.toPath())) continue
+            if (canonical.delete()) deleted = true
+        }
         var directory = target.parentFile
         while (directory != null && directory != root && directory.toPath().startsWith(root.toPath())) {
             if (directory.list()?.isNotEmpty() == true || !directory.delete()) break

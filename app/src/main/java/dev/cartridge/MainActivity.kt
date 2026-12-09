@@ -76,8 +76,8 @@ class MainActivity : ComponentActivity() {
                     startDownload(action, withProjection)
                 }
             }
-            val pickModel = rememberPicker { uri ->
-                if (uri != null) viewModel.loadModel(uri)
+            val pickModel = rememberMultiPicker { uris ->
+                if (uris.isNotEmpty()) viewModel.loadModel(uris)
             }
             val pickCartridge = rememberPicker { uri ->
                 if (uri != null) viewModel.importCartridge(uri)
@@ -157,6 +157,19 @@ class MainActivity : ComponentActivity() {
                 onRemoveModel = viewModel::removeModel,
             )
         }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun rememberMultiPicker(
+    onResult: (List<android.net.Uri>) -> Unit,
+): androidx.activity.result.ActivityResultLauncher<Array<String>> {
+    val viewModel: ChatViewModel = viewModel()
+    return rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        viewModel.onPickerFinished()
+        onResult(uris)
     }
 }
 

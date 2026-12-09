@@ -45,6 +45,9 @@ import dev.cartridge.data.SessionPreferences
 import dev.cartridge.data.StoredModel
 import dev.cartridge.data.availableModels
 import dev.cartridge.data.cartridgeDatabase
+import dev.cartridge.data.completeSplitGroupNames
+import dev.cartridge.data.parseSplitGgufName
+import dev.cartridge.data.splitSiblings
 import dev.cartridge.data.updateTuning
 import dev.cartridge.data.catalog.ArtifactAvailability
 import dev.cartridge.data.catalog.ArtifactType
@@ -110,7 +113,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var storedModels: List<StoredModel> = modelLibrary.read()
     private val tuningStore = ModelTuningStore(application)
     @Volatile private var tunings: Map<String, ModelTuning> = tuningStore.read()
-    private var pendingImportUri: Uri? = null
+    private var pendingImportUris: List<Uri> = emptyList()
     private var activeSessionId: Long? = null
     @Volatile private var runId = 0L
     private val webSearch = WebSearchRepository()
@@ -292,30 +295,45 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         uiState.update { it.copy(draft = value) }
     }
 
-    fun loadModel(uri: Uri) {
-        if (uiState.value.busy) return
+    fun loadModel(uris: List<Uri>) {
+        val state = uiState.value
+        if (state.busy || uris.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
             val resolver = getApplication<Application>().contentResolver
-            val name = modelDisplayName(resolver, uri)
-            val size = modelSize(resolver, uri)
+            val entries = uris.map { uri -> uri to modelDisplayName(resolver, uri) }
+            val completion = completeSplitGroupNames(entries.map { it.second })
+            val ordered = if (completion != null) {
+                entries.sortedBy { entry -> parseSplitGgufName(entry.second)?.index ?: Int.MAX_VALUE }
+            } else {
+                entries
+            }
+            val name = ordered.first().second
+            val size = ordered.sumOf { entry -> modelSize(resolver, entry.first).coerceAtLeast(0L) }
             val header = runCatching {
-                resolver.openInputStream(uri)?.use { GgufHeaderInspector.inspect(it) }
+                resolver.openInputStream(ordered.first().first)?.use { GgufHeaderInspector.inspect(it) }
             }.getOrNull()
-            val report = buildImportReport(name, size, header)
-            pendingImportUri = uri
+            val report = buildImportReport(name, size, header, completion?.size).let { base ->
+                if (uris.size > 1 && completion == null) {
+                    base.copy(blocker = "请选择同一个模型的全部分片；单个模型只需选一个文件")
+                } else {
+                    base
+                }
+            }
+            pendingImportUris = ordered.map { it.first }
             uiState.update { it.copy(pendingImport = report, error = "") }
         }
     }
 
     fun confirmImport() {
-        val uri = pendingImportUri ?: return
-        pendingImportUri = null
+        val uris = pendingImportUris
+        if (uris.isEmpty()) return
+        pendingImportUris = emptyList()
         uiState.update { it.copy(pendingImport = null) }
-        importModel(uri)
+        importModel(uris)
     }
 
     fun cancelImport() {
-        pendingImportUri = null
+        pendingImportUris = emptyList()
         uiState.update { it.copy(pendingImport = null) }
     }
 
@@ -341,8 +359,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return -1L
     }
 
-    private fun importModel(uri: Uri) {
-        if (uiState.value.busy) return
+    private fun importModel(uris: List<Uri>) {
+        if (uiState.value.busy || uris.isEmpty()) return
         uiState.update { it.copy(busy = true, error = "", status = "正在复制基座模型") }
         NativeEngine.cancel()
         generation?.cancel()
@@ -356,12 +374,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 var openingCandidate = false
                 var keepCandidate = false
                 try {
-                    val dest = models.newBase(uri)
-                    candidate = dest
-                    models.copy(uri, dest) { copied ->
-                        ensureActive()
-                        uiState.update { it.copy(status = "正在复制基座模型  ${copied / (1024 * 1024)} MB") }
+                    val directory = models.newImportDirectory()
+                    val entries = uris.map { uri -> uri to models.displayName(uri) }
+                    val ordered = if (completeSplitGroupNames(entries.map { it.second }) != null) {
+                        entries.sortedBy { entry -> parseSplitGgufName(entry.second)?.index ?: Int.MAX_VALUE }
+                    } else {
+                        entries
                     }
+                    var copiedTotal = 0L
+                    var first: File? = null
+                    for ((uri, name) in ordered) {
+                        val file = File(directory, name)
+                        models.copy(uri, file) { copied ->
+                            ensureActive()
+                            uiState.update {
+                                it.copy(status = "正在复制基座模型  ${(copiedTotal + copied) / (1024 * 1024)} MB")
+                            }
+                        }
+                        if (first == null) first = file
+                        copiedTotal += file.length()
+                    }
+                    val dest = first ?: throw IllegalStateException("无法读取所选文件")
+                    candidate = dest
                     uiState.update { it.copy(status = "正在计算 SHA-256") }
                     val hash = models.checksum(dest)
                     ensureActive()
@@ -2032,7 +2066,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
         }
         for (file in candidates) {
-            if (file.length() < MIN_ADOPTED_MODEL_BYTES) continue
+            val split = parseSplitGgufName(file.name)
+            if (split != null && !split.isFirst) continue
+            val size = if (split != null) {
+                splitSiblings(file)?.sumOf { it.length() } ?: file.length()
+            } else {
+                file.length()
+            }
+            if (size < MIN_ADOPTED_MODEL_BYTES) continue
             if (storedModels.any { it.path == file.absolutePath }) continue
             val header = GgufHeaderInspector.inspect(file)
             if (!header.valid || header.architecture.isNullOrBlank()) continue
@@ -2040,7 +2081,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (header.architecture == "clip") continue
             val hash = runCatching { models.checksum(file) }.getOrNull() ?: continue
             if (storedModels.any { it.sha256.equals(hash, ignoreCase = true) }) continue
-            val size = file.length()
             val changedAt = file.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
             gate.withLock {
                 if (storedModels.any { it.sha256.equals(hash, ignoreCase = true) }) return@withLock
