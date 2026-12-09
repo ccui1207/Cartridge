@@ -30,6 +30,7 @@ import dev.cartridge.data.RestoredSession
 import dev.cartridge.data.SessionEntity
 import dev.cartridge.data.SessionPreferences
 import dev.cartridge.data.StoredModel
+import dev.cartridge.data.availableModels
 import dev.cartridge.data.cartridgeDatabase
 import dev.cartridge.data.catalog.ArtifactAvailability
 import dev.cartridge.data.catalog.ArtifactType
@@ -110,7 +111,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val uiState = MutableStateFlow(
         ChatUiState(
             busy = true,
-            status = "正在恢复基座模型",
+            status = "正在加载基座模型",
+            restoringBase = true,
             names = names,
             library = storedModels.map(::libraryModel),
             searchProvider = sessions.readSearchProvider(),
@@ -363,6 +365,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun restoreSession() {
+        try {
+            restoreSavedSession()
+        } finally {
+            // The first-run gate is only for a library that cannot provide any base.
+            uiState.update { it.copy(restoringBase = false) }
+        }
+    }
+
+    private suspend fun restoreSavedSession() {
         if (uiState.value.backend == InferenceBackend.VULKAN) {
             probeVulkanLocked()
         }
@@ -371,7 +382,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val restored = models.restore(saved)
             if (restored == null) {
                 sessions.clear()
-                val error = if (saved.basePath.isNullOrBlank()) "" else "已保存的基座不可用，请在设置中重新选择"
+                if (restoreFromLibrary()) return
+                val error = if (saved.basePath.isNullOrBlank()) "" else "已保存的基座不可用，请重新选择模型"
                 publishConversations()
                 uiState.update { it.copy(busy = false, status = "", error = error) }
                 refreshCapabilities()
@@ -398,8 +410,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (ex is CancellationException) throw ex
             runCatching { NativeEngine.release() }
             sessions.clear()
-            uiState.update { it.copy(busy = false, status = "", error = "无法恢复基座，请在设置中重新选择") }
+            if (restoreFromLibrary()) return
+            uiState.update { it.copy(busy = false, status = "", error = "无法恢复基座，请重新选择模型") }
             refreshCapabilities()
+        }
+    }
+
+    /**
+     * Reopens the most recently used model from the library when the saved base is gone,
+     * so a returning user lands in the chat instead of the first-run gate.
+     */
+    private suspend fun restoreFromLibrary(): Boolean {
+        for (entry in availableModels(storedModels) { File(it).isFile }) {
+            uiState.update { it.copy(busy = true, status = "正在加载基座模型", error = "") }
+            if (!openLocalBase(File(entry.path), entry.sha256)) continue
+            restoreLastCartridge(entry)
+            openLatestLocked()
+            refreshCapabilities()
+            return true
+        }
+        return false
+    }
+
+    private fun restoreLastCartridge(entry: StoredModel) {
+        val id = entry.lastCartridgeId ?: return
+        val cartridge = uiState.value.cartridges.firstOrNull { it.manifest.id == id } ?: return
+        runCatching {
+            val elapsed = mountNative(cartridge)
+            showSwitch(cartridge, elapsed)
         }
     }
 

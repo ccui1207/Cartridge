@@ -89,6 +89,10 @@ internal fun withCartridge(models: List<StoredModel>, sha256: String, cartridgeI
 internal fun dropModel(models: List<StoredModel>, sha256: String): List<StoredModel> =
     models.filterNot { it.sha256.equals(sha256, ignoreCase = true) }
 
+/** Library models whose file still exists, keeping the most-recently-used order. */
+internal fun availableModels(models: List<StoredModel>, exists: (String) -> Boolean): List<StoredModel> =
+    models.filter { exists(it.path) }
+
 /** Shared preferences backing for the model library. */
 internal class ModelLibraryStore(context: Context) {
     private val preferences = context.getSharedPreferences("cartridge_models", Context.MODE_PRIVATE)

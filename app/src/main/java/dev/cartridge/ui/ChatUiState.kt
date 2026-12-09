@@ -62,6 +62,8 @@ data class ChatUiState(
     val modelSha256: String = "",
     val modelBytes: Long = 0,
     val modelReady: Boolean = false,
+    /** True while the app is mapping the restored base at launch, before the gate decision. */
+    val restoringBase: Boolean = false,
     val status: String = "",
     val error: String = "",
     val cartridges: List<InstalledCartridge> = emptyList(),

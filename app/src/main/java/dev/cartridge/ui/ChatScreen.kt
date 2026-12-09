@@ -39,6 +39,7 @@ import dev.cartridge.ui.catalog.ModelHubSheet
 import dev.cartridge.ui.chat.CartridgePickerSheet
 import dev.cartridge.ui.chat.Composer
 import dev.cartridge.ui.chat.ModelGate
+import dev.cartridge.ui.chat.StartupLoading
 import dev.cartridge.ui.chat.TitleBar
 import dev.cartridge.ui.chat.cartridgeBar
 import dev.cartridge.ui.chat.modelCapsuleLabel
@@ -177,7 +178,9 @@ fun ChatScreen(
                             hubOpen = true
                         },
                     )
-                    val notice = state.status.takeIf { it.isNotEmpty() && it !in LiveStatus }
+                    val notice = state.status.takeIf {
+                        it.isNotEmpty() && it !in LiveStatus && !state.restoringBase
+                    }
                     val notes = listOfNotNull(
                         notice?.let { colors.muted to it },
                         state.hint.takeIf { it.isNotEmpty() }?.let { colors.muted to it },
@@ -201,7 +204,11 @@ fun ChatScreen(
                         }
                     }
                     if (!state.modelReady) {
-                        ModelGate(state, Modifier.weight(1f), onPickModel, onBeginTrial, onCancelCapabilityInstall)
+                        if (state.restoringBase) {
+                            StartupLoading(state.status, Modifier.weight(1f))
+                        } else {
+                            ModelGate(state, Modifier.weight(1f), onPickModel, onBeginTrial, onCancelCapabilityInstall)
+                        }
                     } else {
                         if (showsMmprojGuide(state.modelProfile)) {
                             MmprojGuide(

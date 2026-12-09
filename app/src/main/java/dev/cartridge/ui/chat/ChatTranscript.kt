@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -118,6 +120,34 @@ internal fun ModelGate(
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             color = colors.ink,
             fontSize = 14.sp,
+        )
+    }
+}
+
+@Composable
+internal fun StartupLoading(status: String, modifier: Modifier = Modifier) {
+    val colors = cartridgeColors()
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(22.dp),
+            color = colors.muted,
+            strokeWidth = 2.dp,
+        )
+        Text(
+            status.ifBlank { "正在加载基座模型" },
+            color = colors.ink,
+            fontSize = 16.sp,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            "正在映射模型，请稍候",
+            color = colors.muted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
         )
     }
 }

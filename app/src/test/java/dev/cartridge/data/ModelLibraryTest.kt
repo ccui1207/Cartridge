@@ -133,4 +133,16 @@ class ModelLibraryTest {
         assertEquals(sha('b'), left.single().sha256)
         assertNull(left.firstOrNull { it.sha256 == sha('a') })
     }
+
+    @Test
+    fun availableModelsKeepsRecentOrderAndSkipsMissingFiles() {
+        val newer = model(seed = 'a', path = "/models/a.gguf", used = 300L)
+        val missing = model(seed = 'b', path = "/models/b.gguf", used = 200L)
+        val older = model(seed = 'c', path = "/models/c.gguf", used = 100L)
+
+        val available = availableModels(listOf(newer, missing, older)) { it != "/models/b.gguf" }
+
+        assertEquals(listOf(sha('a'), sha('c')), available.map { it.sha256 })
+        assertEquals(emptyList<StoredModel>(), availableModels(emptyList()) { true })
+    }
 }
