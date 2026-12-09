@@ -14,13 +14,9 @@
 
 ## 界面
 
-| 首次启动 | 对话 | 模型中心 |
+| 对话 | 模型中心 | 实时语音 |
 | :---: | :---: | :---: |
-| <img src="docs/trial-start.png" alt="首次启动" width="220"> | <img src="docs/screenshot-chat.png" alt="对话" width="220"> | <img src="docs/screenshot-catalog.png" alt="模型中心" width="220"> |
-
-| 设置 | 实时语音 | v0.4.0 离线试用 |
-| :---: | :---: | :---: |
-| <img src="docs/screenshot-settings.png" alt="设置" width="220"> | <img src="docs/screenshot-voice.png" alt="实时语音" width="220"> | <img src="docs/trial-handover.png" alt="离线交接结果" width="220"> |
+| <img src="docs/screenshot-chat.png" alt="对话" width="240"> | <img src="docs/screenshot-catalog.png" alt="模型中心" width="240"> | <img src="docs/screenshot-voice.png" alt="实时语音" width="240"> |
 
 [观看 v0.4.0 在 Pixel 9 上的两个离线任务（54 秒）](docs/trial-pixel9.mp4)。
 
