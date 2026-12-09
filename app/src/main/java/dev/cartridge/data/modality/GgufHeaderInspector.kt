@@ -15,6 +15,7 @@ internal data class GgufHeader(
     val contextLength: Int? = null,
     val splitCount: Int? = null,
     val fileType: Int? = null,
+    val projectorType: String? = null,
 )
 
 /**
@@ -85,6 +86,7 @@ internal object GgufHeaderInspector {
         var context: Int? = null
         var split: Int? = null
         var fileType: Int? = null
+        var projector: String? = null
         val limit = minOf(kvCount, MAX_KEYS.toLong())
         var index = 0L
         while (index < limit) {
@@ -102,6 +104,7 @@ internal object GgufHeaderInspector {
                 key == "tokenizer.chat_template" -> template = (value as? String)?.isNotBlank() == true
                 key == "split.count" -> split = value.asInt()
                 key == "general.file_type" -> fileType = value.asInt()
+                key == "clip.projector_type" -> projector = value as? String
                 architecture != null && key == "$architecture.context_length" -> context = value.asInt()
             }
             index += 1
@@ -117,6 +120,7 @@ internal object GgufHeaderInspector {
             contextLength = context,
             splitCount = split,
             fileType = fileType,
+            projectorType = projector,
         )
     }
 

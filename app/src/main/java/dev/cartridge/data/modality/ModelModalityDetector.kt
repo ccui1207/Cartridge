@@ -6,6 +6,13 @@ enum class ModelModality {
     REALTIME_VOICE,
 }
 
+/** What a bound mmproj actually encodes, read from the projector's own GGUF metadata. */
+enum class ProjectorKind {
+    UNKNOWN,
+    VISION,
+    AUDIO,
+}
+
 data class DetectedModelProfile(
     val modality: ModelModality,
     val architecture: String?,
@@ -19,24 +26,37 @@ const val SOURCE_GGUF = "GGUF_METADATA"
 const val SOURCE_CATALOG = "CATALOG_DECLARED"
 const val SOURCE_COMPANION = "COMPANION_BINDING"
 
+/**
+ * Evidence order: encoder flags in the base GGUF, then the bound projector's own metadata,
+ * then catalog declarations, and only then the model name. Names alone no longer decide:
+ * a file called "audio-notes" stays text unless a projector or metadata proves otherwise.
+ */
 internal fun detectModelModality(
     header: GgufHeader?,
     catalogModality: ModelModality?,
     hasCompanionMmproj: Boolean,
+    companionProjector: ProjectorKind = ProjectorKind.UNKNOWN,
 ): DetectedModelProfile {
     val architecture = header?.architecture
     val name = header?.name.orEmpty()
-    val audioFromHeader = header?.hasAudioEncoder == true || matchesRealtime(architecture, name)
-    val visionFromHeader = header?.hasVisionEncoder == true || matchesVision(architecture, name)
+    val audioFromHeader = header?.hasAudioEncoder == true ||
+        companionProjector == ProjectorKind.AUDIO ||
+        matchesRealtime(architecture, name)
+    val visionFromHeader = header?.hasVisionEncoder == true ||
+        companionProjector == ProjectorKind.VISION ||
+        matchesVision(architecture, name)
+    val visionFromCompanion = hasCompanionMmproj && companionProjector == ProjectorKind.UNKNOWN
     val modality = when {
         audioFromHeader || catalogModality == ModelModality.REALTIME_VOICE -> ModelModality.REALTIME_VOICE
-        visionFromHeader || hasCompanionMmproj || catalogModality == ModelModality.MULTIMODAL_VISION ->
+        visionFromHeader || visionFromCompanion || catalogModality == ModelModality.MULTIMODAL_VISION ->
             ModelModality.MULTIMODAL_VISION
         else -> ModelModality.TEXT
     }
     val source = when {
+        header?.hasAudioEncoder == true || header?.hasVisionEncoder == true -> SOURCE_GGUF
+        companionProjector != ProjectorKind.UNKNOWN -> SOURCE_COMPANION
         audioFromHeader || visionFromHeader -> SOURCE_GGUF
-        modality == ModelModality.MULTIMODAL_VISION && hasCompanionMmproj && !visionFromHeader &&
+        modality == ModelModality.MULTIMODAL_VISION && hasCompanionMmproj &&
             catalogModality != ModelModality.MULTIMODAL_VISION -> SOURCE_COMPANION
         catalogModality != null && modality == catalogModality && !audioFromHeader && !visionFromHeader ->
             SOURCE_CATALOG
@@ -53,6 +73,16 @@ internal fun detectModelModality(
         detectionSource = source,
         mathSpecialist = modality == ModelModality.TEXT && mathName.containsMatchIn(name),
     )
+}
+
+/** Reads an mmproj's own GGUF metadata: encoder flags first, then the projector type name. */
+internal fun classifyProjector(header: GgufHeader?): ProjectorKind {
+    if (header == null) return ProjectorKind.UNKNOWN
+    if (header.hasAudioEncoder == true) return ProjectorKind.AUDIO
+    if (header.hasVisionEncoder == true) return ProjectorKind.VISION
+    val type = header.projectorType.orEmpty().lowercase().filter { it.isLetterOrDigit() }
+    if (type.isEmpty()) return ProjectorKind.UNKNOWN
+    return if (AUDIO_PROJECTOR_TOKENS.any { type.contains(it) }) ProjectorKind.AUDIO else ProjectorKind.VISION
 }
 
 private fun matchesVision(architecture: String?, name: String): Boolean {
@@ -75,6 +105,7 @@ private fun normalize(value: String?): String = value.orEmpty().lowercase().filt
 private val VISION_TOKENS = listOf(
     "qwen2vl",
     "qwen25vl",
+    "qwen3vl",
     "llava",
     "mllama",
     "minicpmv",
@@ -84,11 +115,30 @@ private val VISION_TOKENS = listOf(
 
 private val REALTIME_TOKENS = listOf(
     "omni",
-    "qwen2omni",
-    "qwen25omni",
     "minicpmo",
     "ultravox",
+    "voxtral",
+    "qwen2audio",
+    "qwen3audio",
+    "lfm2audio",
+    "lfm25audio",
+    "vibevoice",
+    "higgsaudio",
+)
+
+/** Projector type names that carry an audio encoder rather than a vision tower. */
+private val AUDIO_PROJECTOR_TOKENS = listOf(
     "audio",
+    "ultravox",
+    "voxtral",
+    "lfm2a",
+    "lfm25a",
+    "vibevoice",
+    "higgs",
+    "musicflamingo",
+    "meralion",
+    "qwen2a",
+    "qwen3a",
 )
 
 private val mathName = Regex("""(?i)(?:^|[^a-z])math(?:ematics|stral)?(?:$|[^a-z])|deepseekmath""")

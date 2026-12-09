@@ -60,7 +60,9 @@ import dev.cartridge.data.download.DownloadCoordinator
 import dev.cartridge.data.dropModel
 import dev.cartridge.data.installedCatalogIds
 import dev.cartridge.data.modality.GgufHeaderInspector
+import dev.cartridge.data.modality.ProjectorKind
 import dev.cartridge.data.modality.buildImportReport
+import dev.cartridge.data.modality.classifyProjector
 import dev.cartridge.data.modality.detectModelModality
 import dev.cartridge.data.upsertModel
 import dev.cartridge.data.voice.AndroidRealtimeVoiceController
@@ -521,10 +523,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             CapabilityCatalog.artifact(it.baseArtifactId)?.sha256.equals(restored.sha256, ignoreCase = true)
         }
         if (savedCapability != capability?.id) sessions.saveCapability(null)
+        val projectorKind = mmproj?.let { file ->
+            runCatching { classifyProjector(GgufHeaderInspector.inspect(file)) }.getOrDefault(ProjectorKind.UNKNOWN)
+        } ?: ProjectorKind.UNKNOWN
         val profile = detectModelModality(
             GgufHeaderInspector.inspect(restored.base),
             CapabilityCatalog.modalityForSha(restored.sha256),
             mmproj != null,
+            projectorKind,
         )
         val mounted = restored.lastCartridge?.takeIf { elapsed != null }
         uiState.update {
@@ -754,7 +760,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun scheduleModelProfile() {
-        val key = listOf(activeBase?.absolutePath, uiState.value.modelSha256, uiState.value.mmprojReady).joinToString("|")
+        val projectorPath = sessions.readMmproj()
+        val key = listOf(activeBase?.absolutePath, uiState.value.modelSha256, uiState.value.mmprojReady, projectorPath)
+            .joinToString("|")
         if (key == profileKey) return
         profileKey = key
         val ticket = ++profileTicket
@@ -762,6 +770,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val hash = uiState.value.modelSha256
         viewModelScope.launch(Dispatchers.IO) {
             val header = base?.takeIf { it.isFile }?.let { runCatching { GgufHeaderInspector.inspect(it) }.getOrNull() }
+            val projectorKind = projectorPath?.let { path ->
+                runCatching { classifyProjector(GgufHeaderInspector.inspect(File(path))) }
+                    .getOrDefault(ProjectorKind.UNKNOWN)
+            } ?: ProjectorKind.UNKNOWN
             if (ticket != profileTicket) return@launch
             uiState.update { state ->
                 if (ticket != profileTicket || state.modelSha256 != hash) {
@@ -772,6 +784,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             header,
                             CapabilityCatalog.modalityForSha(state.modelSha256),
                             state.mmprojReady,
+                            projectorKind,
                         ),
                     )
                 }

@@ -72,6 +72,53 @@ class ModelModalityDetectorTest {
     }
 
     @Test
+    fun audioProjectorMetadataBecomesRealtimeVoice() {
+        val profile = detectModelModality(
+            header("qwen2", "some-text-model"),
+            null,
+            hasCompanionMmproj = true,
+            companionProjector = ProjectorKind.AUDIO,
+        )
+        assertEquals(ModelModality.REALTIME_VOICE, profile.modality)
+        assertEquals(SOURCE_COMPANION, profile.detectionSource)
+        assertFalse(profile.requiresCompanionMmproj)
+    }
+
+    @Test
+    fun visionProjectorMetadataPromotesATextHeader() {
+        val profile = detectModelModality(
+            header("qwen2", "text-model"),
+            null,
+            hasCompanionMmproj = true,
+            companionProjector = ProjectorKind.VISION,
+        )
+        assertEquals(ModelModality.MULTIMODAL_VISION, profile.modality)
+        assertEquals(SOURCE_COMPANION, profile.detectionSource)
+    }
+
+    @Test
+    fun aNameMentioningAudioAloneStaysText() {
+        val profile = detectModelModality(header("qwen2", "my-audio-notes"), null, false)
+        assertEquals(ModelModality.TEXT, profile.modality)
+    }
+
+    @Test
+    fun classifyProjectorReadsFlagsThenTheProjectorType() {
+        assertEquals(ProjectorKind.AUDIO, classifyProjector(GgufHeader(valid = true, hasAudioEncoder = true)))
+        assertEquals(ProjectorKind.VISION, classifyProjector(GgufHeader(valid = true, hasVisionEncoder = true)))
+        assertEquals(
+            ProjectorKind.AUDIO,
+            classifyProjector(GgufHeader(valid = true, projectorType = "qwen2audio")),
+        )
+        assertEquals(
+            ProjectorKind.VISION,
+            classifyProjector(GgufHeader(valid = true, projectorType = "qwen25vl")),
+        )
+        assertEquals(ProjectorKind.UNKNOWN, classifyProjector(null))
+        assertEquals(ProjectorKind.UNKNOWN, classifyProjector(GgufHeader(valid = true)))
+    }
+
+    @Test
     fun invalidHeaderFallsBackToText() {
         val profile = detectModelModality(GgufHeader(valid = false), null, false)
         assertEquals(ModelModality.TEXT, profile.modality)

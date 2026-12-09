@@ -47,6 +47,7 @@ class GgufHeaderInspectorTest {
             string("tokenizer.chat_template", "{% for message in messages %}"),
             uint32("split.count", 4),
             uint32("general.file_type", 15),
+            string("clip.projector_type", "qwen25vl"),
         )
         val header = GgufHeaderInspector.inspect(bytes)
         assertTrue(header.valid)
@@ -54,6 +55,7 @@ class GgufHeaderInspectorTest {
         assertTrue(header.hasChatTemplate)
         assertEquals(4, header.splitCount)
         assertEquals(15, header.fileType)
+        assertEquals("qwen25vl", header.projectorType)
     }
 
     @Test
