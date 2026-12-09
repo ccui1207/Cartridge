@@ -14,9 +14,9 @@
 
 ## 界面
 
-| 对话 | 模型中心 | 实时语音 |
+| 对话 | 模型中心 | 模型适配 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshot-chat.png" alt="对话" width="240"> | <img src="docs/screenshot-catalog.png" alt="模型中心" width="240"> | <img src="docs/screenshot-voice.png" alt="实时语音" width="240"> |
+| <img src="docs/screenshot-chat.png" alt="对话" width="240"> | <img src="docs/screenshot-catalog.png" alt="模型中心" width="240"> | <img src="docs/screenshot-tuning.png" alt="模型适配" width="240"> |
 
 [观看 v0.4.0 在 Pixel 9 上的两个离线任务（54 秒）](docs/trial-pixel9.mp4)。
 

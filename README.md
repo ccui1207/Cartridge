@@ -14,9 +14,9 @@ Run GGUF models on Android with `llama.cpp`. One base stays mapped, LoRA cartrid
 
 ## Screenshots
 
-| Chat | Model hub | Live voice |
+| Chat | Model hub | Model tuning |
 | :---: | :---: | :---: |
-| <img src="docs/screenshot-chat.png" alt="Chat" width="240"> | <img src="docs/screenshot-catalog.png" alt="Model hub" width="240"> | <img src="docs/screenshot-voice.png" alt="Live voice" width="240"> |
+| <img src="docs/screenshot-chat.png" alt="Chat" width="240"> | <img src="docs/screenshot-catalog.png" alt="Model hub" width="240"> | <img src="docs/screenshot-tuning.png" alt="Model tuning" width="240"> |
 
 [Watch the v0.4.0 offline trial on Pixel 9 (54 s)](docs/trial-pixel9.mp4).
 
