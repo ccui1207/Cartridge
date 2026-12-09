@@ -1,5 +1,6 @@
 package dev.cartridge.ui.adaptive
 
+import dev.cartridge.data.voice.VoiceAction
 import dev.cartridge.data.voice.VoiceSessionState
 import dev.cartridge.ui.ChatMessage
 
@@ -25,8 +26,16 @@ internal fun voicePrimaryAction(session: VoiceSessionState): VoicePrimaryAction 
 }
 
 /** Offline-pack or unbound audio takes the slot under the core so captions cannot cover it. */
-internal fun voiceGuidanceVisible(audioAttached: Boolean, showOfflinePackGuide: Boolean): Boolean =
-    !audioAttached || showOfflinePackGuide
+internal fun voiceGuidanceVisible(audioAttached: Boolean, actions: List<VoiceAction>): Boolean =
+    !audioAttached || actions.isNotEmpty()
+
+/** Button label for a follow-up the voice stage can offer. */
+internal fun voiceActionLabel(action: VoiceAction): String = when (action) {
+    VoiceAction.DOWNLOAD_LANGUAGE_PACK -> "下载语音包"
+    VoiceAction.USE_ENGLISH -> "改用英文识别"
+    VoiceAction.OPEN_VOICE_SETTINGS -> "系统语音设置"
+    VoiceAction.OPEN_TTS_SETTINGS -> "系统播报设置"
+}
 
 internal fun voiceStageFocus(captionsOpen: Boolean, guidanceVisible: Boolean): VoiceStageFocus = when {
     guidanceVisible -> VoiceStageFocus.GUIDANCE

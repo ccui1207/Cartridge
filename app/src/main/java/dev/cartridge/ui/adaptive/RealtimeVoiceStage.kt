@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.data.voice.RealtimeVoiceController
+import dev.cartridge.data.voice.VoiceAction
 import dev.cartridge.data.voice.VoiceSessionState
 import dev.cartridge.ui.ChatMessage
 import dev.cartridge.ui.chat.shortModelName
@@ -82,7 +83,7 @@ internal fun RealtimeVoiceStage(
         label = "microphone level",
     )
     var captionsOpen by rememberSaveable { mutableStateOf(initialCaptionsOpen) }
-    val guidance = voiceGuidanceVisible(controller.audioAttached, voice.showOfflinePackGuide)
+    val guidance = voiceGuidanceVisible(controller.audioAttached, voice.actions)
     val focus = voiceStageFocus(captionsOpen, guidance)
     val sourceLabel = voiceSourceLabel(voice.source?.label, controller.audioAttached)
     val captions = voiceCaptionLines(messages, voice.partial)
@@ -160,7 +161,16 @@ internal fun RealtimeVoiceStage(
             when (focus) {
                 VoiceStageFocus.CAPTIONS -> VoiceCaptionList(captions, Modifier.weight(1.15f))
                 VoiceStageFocus.GUIDANCE -> VoiceGuidanceCard(
+                    message = voice.error,
                     audioAttached = controller.audioAttached,
+                    actions = voice.actions,
+                    onAction = { action ->
+                        when (action) {
+                            VoiceAction.DOWNLOAD_LANGUAGE_PACK -> controller.downloadLanguagePack()
+                            VoiceAction.USE_ENGLISH -> controller.useEnglish()
+                            else -> Unit
+                        }
+                    },
                 )
                 VoiceStageFocus.STAGE -> Unit
             }
@@ -287,15 +297,19 @@ private fun VoiceCaptionList(lines: List<VoiceCaptionLine>, modifier: Modifier =
 
 @Composable
 private fun VoiceGuidanceCard(
+    message: String?,
     audioAttached: Boolean,
+    actions: List<VoiceAction>,
+    onAction: (VoiceAction) -> Unit,
 ) {
     val colors = cartridgeColors()
     val context = LocalContext.current
     var settingsUnavailable by rememberSaveable { mutableStateOf(false) }
-    val message = when {
+    val text = when {
         !audioAttached -> "未接入"
-        settingsUnavailable -> "请在系统设置中搜索离线语音识别。"
-        else -> "当前语言未检测到可用的离线语音包，系统联网识别也不可用。可在语音设置中下载语音包。"
+        settingsUnavailable -> "请在系统设置中搜索语音识别或文字转语音。"
+        message.isNullOrBlank() -> "语音识别暂不可用，可以按下面的方式继续。"
+        else -> message
     }
     Column(
         Modifier
@@ -305,12 +319,20 @@ private fun VoiceGuidanceCard(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(message, color = colors.ink, fontSize = 13.sp)
+        Text(text, color = colors.ink, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (audioAttached) {
-                StageTextButton("语音设置", onClick = {
-                    settingsUnavailable = !openVoiceInputSettings(context)
-                })
+                actions.forEach { action ->
+                    StageTextButton(voiceActionLabel(action), onClick = {
+                        when (action) {
+                            VoiceAction.OPEN_VOICE_SETTINGS ->
+                                settingsUnavailable = !openVoiceInputSettings(context)
+                            VoiceAction.OPEN_TTS_SETTINGS ->
+                                settingsUnavailable = !openTtsSettings(context)
+                            else -> onAction(action)
+                        }
+                    })
+                }
             }
         }
     }
@@ -462,6 +484,19 @@ internal fun openVoiceInputSettings(context: android.content.Context): Boolean {
     return runCatching {
         context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(flags))
     }.isSuccess
+}
+
+/** System text-to-speech settings. The action is not public, so fall back to the settings home. */
+internal fun openTtsSettings(context: android.content.Context): Boolean {
+    val flags = Intent.FLAG_ACTIVITY_NEW_TASK
+    val candidates = listOf(
+        Intent("com.android.settings.TTS_SETTINGS").addFlags(flags),
+        Intent("android.settings.TTS_SETTINGS").addFlags(flags),
+        Intent(Settings.ACTION_SETTINGS).addFlags(flags),
+    )
+    return candidates.any { intent ->
+        runCatching { context.startActivity(intent) }.isSuccess
+    }
 }
 
 @Composable

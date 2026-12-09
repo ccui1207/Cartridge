@@ -1,5 +1,6 @@
 package dev.cartridge.ui.adaptive
 
+import dev.cartridge.data.voice.VoiceAction
 import dev.cartridge.data.voice.VoiceSessionState
 import dev.cartridge.ui.ChatMessage
 import org.junit.Assert.assertEquals
@@ -20,8 +21,22 @@ class RealtimeVoiceStageStateTest {
         assertEquals(VoiceStageFocus.GUIDANCE, voiceStageFocus(captionsOpen = true, guidanceVisible = true))
         assertEquals(VoiceStageFocus.CAPTIONS, voiceStageFocus(captionsOpen = true, guidanceVisible = false))
         assertEquals(VoiceStageFocus.STAGE, voiceStageFocus(captionsOpen = false, guidanceVisible = false))
-        assertTrue(voiceGuidanceVisible(audioAttached = false, showOfflinePackGuide = false))
-        assertTrue(voiceGuidanceVisible(audioAttached = true, showOfflinePackGuide = true))
+        assertTrue(voiceGuidanceVisible(audioAttached = false, actions = emptyList()))
+        assertTrue(
+            voiceGuidanceVisible(
+                audioAttached = true,
+                actions = listOf(VoiceAction.OPEN_VOICE_SETTINGS),
+            ),
+        )
+        assertTrue(!voiceGuidanceVisible(audioAttached = true, actions = emptyList()))
+    }
+
+    @Test
+    fun everyGuidanceActionHasALabel() {
+        assertEquals("下载语音包", voiceActionLabel(VoiceAction.DOWNLOAD_LANGUAGE_PACK))
+        assertEquals("改用英文识别", voiceActionLabel(VoiceAction.USE_ENGLISH))
+        assertEquals("系统语音设置", voiceActionLabel(VoiceAction.OPEN_VOICE_SETTINGS))
+        assertEquals("系统播报设置", voiceActionLabel(VoiceAction.OPEN_TTS_SETTINGS))
     }
 
     @Test

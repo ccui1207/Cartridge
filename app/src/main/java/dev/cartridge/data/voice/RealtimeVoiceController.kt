@@ -19,7 +19,7 @@ data class VoicePresentation(
     val reply: String = "",
     val rmsDb: Float = -2f,
     val error: String? = null,
-    val showOfflinePackGuide: Boolean = false,
+    val actions: List<VoiceAction> = emptyList(),
 )
 
 /** Session actions and engine callbacks are serialized on the main thread. */
@@ -30,6 +30,12 @@ interface RealtimeVoiceController {
     fun startListening()
     fun interrupt()
     fun stop()
+
+    /** Ask the input engine for the offline language pack. False when unsupported. */
+    fun downloadLanguagePack(): Boolean = false
+
+    /** Switch to English recognition and start listening again. */
+    fun useEnglish(): Boolean = false
 }
 
 /** Ready-only controller for callers that have no audio backend attached. */
@@ -82,12 +88,35 @@ class AndroidRealtimeVoiceController(
         override fun onQueueDone() = Unit
 
         override fun onError(utteranceId: String, message: String) {
-            if (utteranceId in pendingSpeech) resetToReady(message)
+            if (utteranceId in pendingSpeech) {
+                resetToReady(message, listOf(VoiceAction.OPEN_TTS_SETTINGS))
+            }
         }
     }
 
     override fun startListening() {
         if (_session.value == VoiceSessionState.READY) listen()
+    }
+
+    override fun downloadLanguagePack(): Boolean {
+        val started = input.downloadLanguagePack()
+        _presentation.update {
+            it.copy(
+                error = if (started) {
+                    "正在下载语音包，完成后重新点麦克风"
+                } else {
+                    "无法自动下载语音包，请在系统语音设置中手动下载"
+                },
+                actions = if (started) emptyList() else listOf(VoiceAction.OPEN_VOICE_SETTINGS),
+            )
+        }
+        return started
+    }
+
+    override fun useEnglish(): Boolean {
+        if (!input.useEnglish()) return false
+        if (_session.value == VoiceSessionState.READY) listen()
+        return true
     }
 
     override fun interrupt() {
@@ -116,7 +145,9 @@ class AndroidRealtimeVoiceController(
             return
         }
         val id = ++turnId
-        _presentation.update { it.copy(source = null, partial = "", rmsDb = -2f, error = null, showOfflinePackGuide = false) }
+        _presentation.update {
+            it.copy(source = null, partial = "", rmsDb = -2f, error = null, actions = emptyList())
+        }
         _session.value = VoiceSessionState.LISTENING
         output.prepare(playbackListener)
         input.start(object : SpeechInputEngine.Listener {
@@ -145,7 +176,7 @@ class AndroidRealtimeVoiceController(
             }
 
             override fun onError(error: SpeechInputError) {
-                if (isCurrent()) resetToReady(error.message, error.showOfflinePackGuide)
+                if (isCurrent()) resetToReady(error.message, error.actions)
             }
         })
     }
@@ -204,13 +235,13 @@ class AndroidRealtimeVoiceController(
         if (cancelGeneration) languageModel.cancel()
     }
 
-    private fun resetToReady(error: String? = null, showOfflinePackGuide: Boolean = false) {
+    private fun resetToReady(error: String? = null, actions: List<VoiceAction> = emptyList()) {
         discardTurn()
         input.stop()
         output.shutdown()
         _presentation.update {
             if (error == null) VoicePresentation()
-            else it.copy(partial = "", rmsDb = -2f, error = error, showOfflinePackGuide = showOfflinePackGuide)
+            else it.copy(partial = "", rmsDb = -2f, error = error, actions = actions)
         }
         _session.value = VoiceSessionState.READY
     }
