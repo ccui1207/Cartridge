@@ -4,7 +4,7 @@
 
 用 `llama.cpp` 在 Android 上离线运行 GGUF 模型。基座只映射一次，LoRA 卡带毫秒级热切换；加载过的模型都留在模型中心，点一下即可切回。
 
-**[下载 Android APK](https://github.com/ccui1207/Cartridge/releases)** · Android 8.0+（`arm64-v8a`）· 最新版本 **v0.4.1**
+**[下载 Android APK](https://github.com/ccui1207/Cartridge/releases)** · Android 8.0+（`arm64-v8a`）· 最新版本 **v0.4.2**
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-111113?style=flat-square)
 ![Engine](https://img.shields.io/badge/Engine-llama.cpp%20%40%20dd3417bd-111113?style=flat-square)
@@ -27,9 +27,13 @@
 * **基座常驻**：GGUF 只 `mmap` 一次；切换适配器、调整线程数只重建 `llama_context`，不重读权重。
 * **毫秒级 LoRA 卡带**：`llama_set_adapters_lora` 挂载与切换适配器耗时 **4–12 ms**，无需重启进程。
 * **SHA-256 基座绑定**：每个 `.cartridge` 声明 `base_model_sha256`；基座不一致的导入会被拒绝，列表只显示绑定到已加载基座的卡带。
-* **本地模型库**：加载过的基座都留在磁盘和模型中心；点按切回，移除即删除文件，不会重复下载或拷贝。
+* **本地模型库**：加载过的基座都留在磁盘和模型中心；点按切回，移除即删除文件，不会重复下载或拷贝。之后启动会直接恢复上次的基座并进入聊天，只有从未加载过模型时才显示首次使用页。
+* **先体检再导入**：选中文件后直接从文档流读取 GGUF 头，先在弹窗里给出架构、版本、上下文长度、对话模板和分片数量，有阻断问题当场说明，不会复制几个 GB 之后才失败。
+* **自动对话模板**：优先使用模型自带模板；`llama.cpp` 无法渲染时按架构回退到 Llama 3 / Gemma / Mistral / Phi-3 / ChatML，并可在「设置 → 模型适配」里按模型固定；模板停止符不会进入对话。
+* **按模型调上下文与采样**：窗口按 `n_ctx_train` 与手机内存自适应（2K–8K，可手动覆盖）；温度、Top-P、Top-K、最大回复按模型系列给默认值，可在设置里调整。
+* **分片与旧版 GGUF**：一次选中全部 `-00001-of-0000N` 分片即可导入，删除会清掉所有分片；GGUF v2 文件也可导入。
 * **结构化输出**：卡带可打包 GBNF 语法（`grammar.gbnf`）与采样参数，强制输出合法 JSON 等格式。
-* **视觉**：加载配套 `mmproj.gguf` 即可识图；图片先压缩到长边 `672px`、JPEG 85% 再编码。
+* **视觉**：加载配套 `mmproj.gguf` 即可识图；视觉或音频能力从投影器元数据（`clip.projector_type` 与编码器标记）判定，不再只看文件名。图片先压缩到长边 `672px`、JPEG 85% 再编码。
 * **离线工作区**：Room 会话与卡带绑定、冷启动恢复基座 / 投影 / 卡带、卡带自定义命名，以及可选的 Tavily / SearXNG 搜索。
 * **实时语音舞台**：语音模型支持实时字幕、流式播报与手动打断；使用系统 ASR / TTS，缺少语音包时会说明需要安装什么。
 * **CPU 或 Vulkan**：默认 CPU；带 Vulkan SDK 的构建在设置里显示 **GPU · Vulkan**，视觉投影始终走 CPU。
@@ -89,9 +93,9 @@ python3 scripts/pack_cartridge.py \
 
 ## 快速上手
 
-1. 安装 APK（v0.4.0+），或[从源码构建](#从源码构建)。
+1. 安装 APK（v0.4.2+），或[从源码构建](#从源码构建)。
 2. 在首次启动页下载推荐的 Qwen2.5-3B（约 2 GB），或导入本地 GGUF。
-3. 打开飞行模式，发一条消息。随时可在模型中心切换模型；已加载的模型不会被删除。
+3. 打开飞行模式，发一条消息。随时可在模型中心切换模型；已加载的模型不会被删除。之后启动会直接恢复上次模型进入聊天。
 
 要用自己的模型，点顶栏的模型名打开模型中心，选择本地 `.gguf` 或粘贴魔搭 / Hugging Face 链接；需要识图时再加载配套的 `mmproj.gguf`，卡带从顶栏的卡带入口导入。
 

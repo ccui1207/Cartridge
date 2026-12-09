@@ -4,7 +4,7 @@
 
 Run GGUF models on Android with `llama.cpp`. One base stays mapped, LoRA cartridges hot-swap in milliseconds, and every model you have loaded stays in the hub for one-tap switching. Offline by default.
 
-**[Download the Android APK](https://github.com/ccui1207/Cartridge/releases)** · Android 8.0+ (`arm64-v8a`) · latest release **v0.4.1**
+**[Download the Android APK](https://github.com/ccui1207/Cartridge/releases)** · Android 8.0+ (`arm64-v8a`) · latest release **v0.4.2**
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-111113?style=flat-square)
 ![Engine](https://img.shields.io/badge/Engine-llama.cpp%20%40%20dd3417bd-111113?style=flat-square)
@@ -27,9 +27,13 @@ Run GGUF models on Android with `llama.cpp`. One base stays mapped, LoRA cartrid
 * **Resident base model** — The GGUF is mapped once with `mmap`. Adapter swaps and thread-count changes rebuild only `llama_context`, never the weights.
 * **Fast LoRA cartridges** — `llama_set_adapters_lora` mounts and swaps adapters in **4–12 ms** without restarting the process.
 * **Verified binding** — Each `.cartridge` declares `base_model_sha256`. Imports for a different base are rejected, and only cartridges bound to the loaded base are listed.
-* **Local model library** — Every base you load stays on disk and in the hub. Tap to switch back, remove to delete the file; nothing is re-downloaded or re-copied.
+* **Local model library** — Every base you load stays on disk and in the hub. Tap to switch back, remove to delete the file. Later launches reopen the last base and land in chat; the first-run screen only appears when nothing was loaded before.
+* **Any GGUF, inspected first** — Picking a file reads its GGUF header straight from the document picker and shows architecture, version, context length, chat template and shard count before anything is copied. Blocking problems are explained up front instead of failing after a multi-gigabyte copy.
+* **Automatic prompt templates** — The model's own chat template is used first; when `llama.cpp` cannot render it, Cartridge falls back to Llama 3, Gemma, Mistral, Phi-3 or ChatML by architecture, and you can pin a template per model in Settings. Template stop markers never reach the chat.
+* **Context and sampling per model** — The window follows `n_ctx_train` and phone memory (2K–8K, or override it), while temperature, top-p, top-k and max reply start from family defaults and stay adjustable under Settings → Model tuning.
+* **Sharded and older GGUFs** — Select every `-00001-of-0000N` shard at once to import a split model; removing it deletes all shards. GGUF v2 files are accepted.
 * **Structured output** — Cartridges can bundle a GBNF grammar (`grammar.gbnf`) and sampling settings to force valid JSON or another schema.
-* **Vision** — Attach a matching `mmproj.gguf` for image input. Images are downscaled to a 672 px edge at JPEG 85% before encoding.
+* **Vision** — Attach a matching `mmproj.gguf` for image input. Vision or audio capability is read from the projector metadata (`clip.projector_type` and encoder flags), not from the file name. Images are downscaled to a 672 px edge at JPEG 85% before encoding.
 * **Offline workspace** — Room-backed sessions bound to cartridges, cold-start restore of the base, `mmproj` and cartridge, custom cartridge names, and optional Tavily / SearXNG search.
 * **Realtime voice stage** — Live captions, streamed speech and barge-in for voice models. It uses the system ASR/TTS and explains what to install when a language pack is missing.
 * **CPU or Vulkan** — CPU is the default. Builds with a Vulkan SDK expose **GPU · Vulkan** in Settings; the vision projector always runs on CPU.
@@ -89,9 +93,9 @@ python3 scripts/pack_cartridge.py \
 
 ## Quick start
 
-1. Install the APK (v0.4.0+) or [build from source](#build-from-source).
+1. Install the APK (v0.4.2+) or [build from source](#build-from-source).
 2. Download the recommended Qwen2.5-3B (~2 GB) from the first-launch screen, or import a local GGUF.
-3. Turn on airplane mode and send a message. Switch models from the hub at any time; a loaded model is never deleted.
+3. Turn on airplane mode and send a message. Switch models from the hub at any time; a loaded model is never deleted. Later launches restore the last model and open the chat directly.
 
 To use your own model, open the hub from the model name and pick a local `.gguf` or paste a ModelScope / Hugging Face link. Add a matching `mmproj.gguf` for image input, and import `.cartridge` files from the cartridge chip.
 
