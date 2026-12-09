@@ -39,12 +39,21 @@ internal fun CapabilityHub(
     onPickMmproj: () -> Unit = {},
     onUnloadMmproj: () -> Unit = {},
     deviceMemory: DeviceMemorySnapshot? = null,
-    initialImportExpanded: Boolean = false,
+    onActivate: (String) -> Unit = {},
 ) {
     val memory = deviceMemory ?: rememberDeviceMemory()
     Column(Modifier.fillMaxWidth()) {
         CurrentModelCard(state, memory)
         Spacer(Modifier.height(12.dp))
+        for (model in dev.cartridge.data.catalog.CapabilityCatalog.capabilities) {
+            val installed = state.capabilityPlans[model.id]?.status == dev.cartridge.data.catalog.CapabilityInstallStatus.INSTALLED
+            if (installed && model.id != state.capabilityId) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(model.title, Modifier.weight(1f), color = cartridgeColors().ink)
+                    CompactAction("加载", enabled = !state.busy && !state.generating, onClick = { onActivate(model.id) })
+                }
+            }
+        }
         HubAcquireRow(state, onSelectMirror, onPickModel, onPickMmproj, onUnloadMmproj)
         Spacer(Modifier.height(12.dp))
         RemoteModelImport(
@@ -52,7 +61,7 @@ internal fun CapabilityHub(
             onResolve = onResolveLink,
             onDownload = onDownloadModel,
             onCancel = onCancel,
-            initiallyExpanded = initialImportExpanded,
+            initiallyExpanded = false,
         )
     }
 }

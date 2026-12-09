@@ -94,7 +94,6 @@ private fun VoiceUnboundPreview() {
                 modelLabel = "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
                 messages = emptyList(),
                 onRequestListening = {},
-                onReturnToText = {},
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -115,7 +114,6 @@ private fun VoiceFrame(
                 modelLabel = "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
                 messages = messages,
                 onRequestListening = {},
-                onReturnToText = {},
                 modifier = Modifier.fillMaxSize(),
                 initialCaptionsOpen = captions,
             )

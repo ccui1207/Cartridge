@@ -35,17 +35,12 @@ import dev.cartridge.ui.adaptive.showsImageCapture
 import dev.cartridge.ui.adaptive.showsMmprojGuide
 import dev.cartridge.ui.adaptive.showsVoiceStage
 import dev.cartridge.cartridge.displayName
-import dev.cartridge.data.catalog.CapabilityCatalog
 import dev.cartridge.ui.catalog.ModelHubSheet
 import dev.cartridge.ui.chat.CartridgePickerSheet
 import dev.cartridge.ui.chat.Composer
-import dev.cartridge.ui.chat.MicRoute
 import dev.cartridge.ui.chat.ModelGate
 import dev.cartridge.ui.chat.TitleBar
-import dev.cartridge.ui.chat.VoiceModelSwitchSheet
 import dev.cartridge.ui.chat.cartridgeBar
-import dev.cartridge.ui.chat.installedVoiceModels
-import dev.cartridge.ui.chat.micRoute
 import dev.cartridge.ui.chat.modelCapsuleLabel
 import dev.cartridge.ui.chat.Transcript
 import dev.cartridge.ui.drawer.SessionDrawer
@@ -64,7 +59,6 @@ fun ChatScreen(
     onRequestListening: () -> Unit,
     onPickModel: () -> Unit,
     onBeginTrial: () -> Unit,
-    onApplyTrialExample: (String) -> Unit,
     onImportCartridge: () -> Unit,
     onMount: (String) -> Unit,
     onEject: () -> Unit,
@@ -87,8 +81,8 @@ fun ChatScreen(
     onDownloadCatalog: (String) -> Unit,
     onCancelCatalog: (String) -> Unit,
     onMountCatalog: (String) -> Unit,
-    onInstallCapability: (String) -> Unit,
     onActivateCapability: (String) -> Unit,
+    onInstallCapability: (String) -> Unit,
     onCancelCapabilityInstall: () -> Unit,
     onSelectMirror: (MirrorPreference) -> Unit,
     onResolveModelLink: (String) -> Unit,
@@ -101,15 +95,12 @@ fun ChatScreen(
         val scope = rememberCoroutineScope()
         var settingsOpen by rememberSaveable { mutableStateOf(false) }
         var hubOpen by rememberSaveable { mutableStateOf(false) }
-        var hubImportVoice by rememberSaveable { mutableStateOf(false) }
         var cartridgeOpen by rememberSaveable { mutableStateOf(false) }
-        var voiceSwitchOpen by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(settingsOpen) {
             if (settingsOpen) onProbeVulkan()
         }
         var renameId by rememberSaveable { mutableStateOf<String?>(null) }
-        var voiceOverride by rememberSaveable(state.modelSha256) { mutableStateOf<Boolean?>(null) }
-        val voiceVisible = state.modelReady && (voiceOverride ?: showsVoiceStage(state.modelProfile))
+        val voiceVisible = state.modelReady && showsVoiceStage(state.modelProfile)
         LaunchedEffect(state.busy) {
             if (state.busy) voice.stop()
         }
@@ -149,12 +140,24 @@ fun ChatScreen(
                         modelLabel = state.modelLabel,
                         messages = state.messages,
                         onRequestListening = onRequestListening,
-                        onReturnToText = { voiceOverride = false },
-                        onSwitchModel = { voiceSwitchOpen = true },
+                        onSwitchModel = {
+                            voice.stop()
+                            hubOpen = true
+                        },
+                        onOpenSettings = {
+                            voice.stop()
+                            settingsOpen = true
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     val mounted = state.cartridges.firstOrNull { it.manifest.id == state.mountedId }
+                    val mathPage = state.modelProfile.modality == dev.cartridge.data.modality.ModelModality.TEXT &&
+                        when (mounted?.manifest?.interfaceType) {
+                            "math" -> true
+                            "chat" -> false
+                            else -> state.modelProfile.mathSpecialist
+                        }
                     val strip = cartridgeBar(
                         modelReady = state.modelReady,
                         mountedName = mounted?.let {
@@ -163,19 +166,12 @@ fun ChatScreen(
                     )
                     TitleBar(
                         capsuleLabel = modelCapsuleLabel(state.modelReady, state.modelLabel),
-                        modalityBadge = badge,
+                        modalityBadge = if (mathPage) "MATH" else badge,
                         cartridgeLabel = strip.label.takeIf { strip.visible },
                         onCartridge = { cartridgeOpen = true },
-                        onMic = {
-                            when (micRoute(state.modelReady, state.modelProfile.modality)) {
-                                MicRoute.ENTER_STAGE -> if (!state.busy) voiceOverride = true
-                                MicRoute.IMPORT_VOICE_MODEL -> voiceSwitchOpen = true
-                            }
-                        },
                         onMenu = { scope.launch { drawerState.open() } },
                         onSettings = { settingsOpen = true },
                         onCapabilities = {
-                            hubImportVoice = false
                             hubOpen = true
                         },
                     )
@@ -203,7 +199,7 @@ fun ChatScreen(
                         }
                     }
                     if (!state.modelReady) {
-                        ModelGate(state, Modifier.weight(1f), onPickModel, onBeginTrial)
+                        ModelGate(state, Modifier.weight(1f), onPickModel, onBeginTrial, onCancelCapabilityInstall)
                     } else {
                         if (showsMmprojGuide(state.modelProfile)) {
                             MmprojGuide(
@@ -212,19 +208,7 @@ fun ChatScreen(
                                 onBind = onPickMmproj,
                             )
                         }
-                        Transcript(state, Modifier.weight(1f)) { prompt ->
-                            onDraft(prompt)
-                            onSend()
-                        }
-                        if (dev.cartridge.ui.trial.showsTrialTasks(state.modelReady, state.modelSha256)) {
-                            val mounted = state.cartridges.firstOrNull { it.manifest.id == state.mountedId }
-                            dev.cartridge.ui.trial.TrialTaskBar(
-                                modeLabel = dev.cartridge.ui.trial.trialModeLabel(
-                                    mounted?.let { displayName(state.names[it.manifest.id].orEmpty(), it.manifest.name) },
-                                ),
-                                onExample = onApplyTrialExample,
-                            )
-                        }
+                        Transcript(state, Modifier.weight(1f), onDraft, mathPage)
                         Composer(
                             state,
                             onDraft,
@@ -232,6 +216,7 @@ fun ChatScreen(
                             onStop,
                             onPickImage,
                             onClearImage,
+                            placeholder = if (mathPage) "输入题目或追问解题步骤" else "输入消息",
                             imageEnabled = showsImageCapture(state.modelProfile),
                         )
                     }
@@ -249,6 +234,10 @@ fun ChatScreen(
             }
             if (hubOpen) {
                 ModelHubSheet(
+                    onActivate = { id ->
+                        hubOpen = false
+                        onActivateCapability(id)
+                    },
                     state = state,
                     onDismiss = { hubOpen = false },
                     onPickModel = {
@@ -264,7 +253,6 @@ fun ChatScreen(
                     onCancelCapabilityInstall = onCancelCapabilityInstall,
                     onResolveModelLink = onResolveModelLink,
                     onDownloadResolvedModel = onDownloadResolvedModel,
-                    expandImport = hubImportVoice,
                 )
             }
             if (cartridgeOpen) {
@@ -288,26 +276,6 @@ fun ChatScreen(
                         onImportCartridge()
                     },
                     onRename = { renameId = it },
-                )
-            }
-            if (voiceSwitchOpen) {
-                VoiceModelSwitchSheet(
-                    installed = installedVoiceModels(CapabilityCatalog.capabilities, state.capabilityPlans),
-                    onDismiss = { voiceSwitchOpen = false },
-                    onUseInstalled = { id ->
-                        voiceSwitchOpen = false
-                        onActivateCapability(id)
-                        voiceOverride = true
-                    },
-                    onImportLocal = {
-                        voiceSwitchOpen = false
-                        onPickModel()
-                    },
-                    onOpenHub = {
-                        voiceSwitchOpen = false
-                        hubImportVoice = true
-                        hubOpen = true
-                    },
                 )
             }
             if (renameId != null) {

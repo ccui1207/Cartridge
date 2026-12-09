@@ -68,8 +68,8 @@ internal fun RealtimeVoiceStage(
     modelLabel: String,
     messages: List<ChatMessage>,
     onRequestListening: () -> Unit,
-    onReturnToText: () -> Unit,
     onSwitchModel: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     initialCaptionsOpen: Boolean = false,
 ) {
@@ -82,7 +82,6 @@ internal fun RealtimeVoiceStage(
         label = "microphone level",
     )
     var captionsOpen by rememberSaveable { mutableStateOf(initialCaptionsOpen) }
-    var voiceSettingsError by rememberSaveable { mutableStateOf(false) }
     val guidance = voiceGuidanceVisible(controller.audioAttached, voice.showOfflinePackGuide)
     val focus = voiceStageFocus(captionsOpen, guidance)
     val sourceLabel = voiceSourceLabel(voice.source?.label, controller.audioAttached)
@@ -92,7 +91,6 @@ internal fun RealtimeVoiceStage(
     } else {
         emptyList()
     }
-    val context = LocalContext.current
     Column(modifier.fillMaxSize().background(colors.canvas)) {
         VoiceTopBar(
             modelLabel = modelLabel,
@@ -100,10 +98,7 @@ internal fun RealtimeVoiceStage(
             captionsOpen = captionsOpen,
             onToggleCaptions = { captionsOpen = !captionsOpen },
             onSwitchModel = onSwitchModel,
-            onVoiceSettings = {
-                voiceSettingsError = !openVoiceInputSettings(context)
-            },
-            settingsError = voiceSettingsError,
+            onOpenSettings = onOpenSettings,
         )
         Column(
             Modifier.weight(1f).fillMaxWidth(),
@@ -166,10 +161,6 @@ internal fun RealtimeVoiceStage(
                 VoiceStageFocus.CAPTIONS -> VoiceCaptionList(captions, Modifier.weight(1.15f))
                 VoiceStageFocus.GUIDANCE -> VoiceGuidanceCard(
                     audioAttached = controller.audioAttached,
-                    onReturnToText = {
-                        controller.stop()
-                        onReturnToText()
-                    },
                 )
                 VoiceStageFocus.STAGE -> Unit
             }
@@ -183,10 +174,6 @@ internal fun RealtimeVoiceStage(
                     VoicePrimaryAction.INTERRUPT -> controller.interrupt()
                 }
             },
-            onClose = {
-                controller.stop()
-                onReturnToText()
-            },
         )
     }
 }
@@ -198,8 +185,7 @@ private fun VoiceTopBar(
     captionsOpen: Boolean,
     onToggleCaptions: () -> Unit,
     onSwitchModel: () -> Unit,
-    onVoiceSettings: () -> Unit,
-    settingsError: Boolean,
+    onOpenSettings: () -> Unit,
 ) {
     val colors = cartridgeColors()
     Column(Modifier.fillMaxWidth().statusBarsPadding()) {
@@ -259,20 +245,12 @@ private fun VoiceTopBar(
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onVoiceSettings)
-                    .semantics { contentDescription = "语音输入设置" },
+                    .clickable(onClick = onOpenSettings)
+                    .semantics { contentDescription = "设置" },
                 contentAlignment = Alignment.Center,
             ) {
                 VoiceSettingsGlyph(colors.ink)
             }
-        }
-        if (settingsError) {
-            Text(
-                "无法打开系统语音设置",
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                color = colors.danger,
-                fontSize = 12.sp,
-            )
         }
         Box(Modifier.fillMaxWidth().height(Hairline).background(colors.hairline))
     }
@@ -310,7 +288,6 @@ private fun VoiceCaptionList(lines: List<VoiceCaptionLine>, modifier: Modifier =
 @Composable
 private fun VoiceGuidanceCard(
     audioAttached: Boolean,
-    onReturnToText: () -> Unit,
 ) {
     val colors = cartridgeColors()
     val context = LocalContext.current
@@ -335,7 +312,6 @@ private fun VoiceGuidanceCard(
                     settingsUnavailable = !openVoiceInputSettings(context)
                 })
             }
-            StageTextButton("切回文字", onClick = onReturnToText)
         }
     }
 }
@@ -359,7 +335,6 @@ private fun StageTextButton(label: String, onClick: () -> Unit) {
 private fun VoiceTransport(
     session: VoiceSessionState,
     onPrimary: () -> Unit,
-    onClose: () -> Unit,
 ) {
     val colors = cartridgeColors()
     val action = voicePrimaryAction(session)
@@ -394,17 +369,6 @@ private fun VoiceTransport(
                 )
                 VoicePrimaryAction.INTERRUPT -> InterruptGlyph(colors.ink)
             }
-        }
-        Box(
-            Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .border(Hairline, colors.hairline, CircleShape)
-                .clickable(onClick = onClose)
-                .semantics { contentDescription = "退出语音" },
-            contentAlignment = Alignment.Center,
-        ) {
-            CloseGlyph(colors.ink)
         }
     }
 }
@@ -550,14 +514,5 @@ private fun InterruptGlyph(tint: androidx.compose.ui.graphics.Color) {
             size = Size(size.width * 0.18f, size.height * 0.68f),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx(), 1.dp.toPx()),
         )
-    }
-}
-
-@Composable
-private fun CloseGlyph(tint: androidx.compose.ui.graphics.Color) {
-    Canvas(Modifier.size(18.dp)) {
-        val stroke = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round)
-        drawLine(tint, Offset(size.width * 0.22f, size.height * 0.22f), Offset(size.width * 0.78f, size.height * 0.78f), stroke.width)
-        drawLine(tint, Offset(size.width * 0.78f, size.height * 0.22f), Offset(size.width * 0.22f, size.height * 0.78f), stroke.width)
     }
 }

@@ -7,6 +7,14 @@ import org.junit.Test
 
 class ModelModalityDetectorTest {
     @Test
+    fun mathUsesTheTextEngineAndYieldsToVision() {
+        val math = header("qwen2", "Qwen2.5-Math-7B")
+        assertTrue(detectModelModality(math, null, false).mathSpecialist)
+        assertFalse(detectModelModality(math, null, true).mathSpecialist)
+        assertFalse(detectModelModality(header("qwen2", "Qwen2.5-Instruct"), null, false).mathSpecialist)
+    }
+
+    @Test
     fun textArchitectureStaysText() {
         val profile = detectModelModality(header("qwen2", "Qwen2.5-3B-Instruct"), null, false)
         assertEquals(ModelModality.TEXT, profile.modality)

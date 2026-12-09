@@ -67,7 +67,7 @@ internal fun CartridgeMarkdownText(text: String, modifier: Modifier = Modifier) 
 }
 
 @Composable
-internal fun QuietCopy(text: String, modifier: Modifier = Modifier) {
+internal fun QuietCopy(text: String, modifier: Modifier = Modifier, label: String? = null) {
     val clipboard = LocalClipboardManager.current
     val colors = cartridgeColors()
     var copied by remember(text) { mutableStateOf(false) }
@@ -77,7 +77,7 @@ internal fun QuietCopy(text: String, modifier: Modifier = Modifier) {
             copied = false
         }
     }
-    val description = if (copied) "已复制" else "复制"
+    val description = if (copied) "已复制" else label ?: "复制"
     Box(
         modifier
             .heightIn(min = 32.dp)
@@ -89,7 +89,7 @@ internal fun QuietCopy(text: String, modifier: Modifier = Modifier) {
             .padding(horizontal = 4.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (copied) {
+        if (copied || label != null) {
             Text(description, color = colors.muted, style = MonoMeta)
         } else {
             CopyGlyph(colors.muted)

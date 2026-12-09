@@ -67,7 +67,6 @@ internal fun TitleBar(
     modalityBadge: String?,
     cartridgeLabel: String?,
     onCartridge: () -> Unit,
-    onMic: () -> Unit,
     onMenu: () -> Unit,
     onSettings: () -> Unit,
     onCapabilities: () -> Unit,
@@ -113,9 +112,6 @@ internal fun TitleBar(
                         )
                     }
                 }
-            }
-            IconButton(onClick = onMic, modifier = Modifier.size(48.dp)) {
-                MicGlyph(tint = colors.ink, description = "导入语音对话模型")
             }
             IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Settings, contentDescription = "设置", tint = colors.ink)
@@ -167,31 +163,6 @@ private fun PlusGlyph(tint: Color) {
         val stroke = 1.4.dp.toPx()
         drawLine(tint, Offset(size.width / 2f, size.height * 0.18f), Offset(size.width / 2f, size.height * 0.82f), stroke)
         drawLine(tint, Offset(size.width * 0.18f, size.height / 2f), Offset(size.width * 0.82f, size.height / 2f), stroke)
-    }
-}
-
-@Composable
-private fun MicGlyph(tint: Color, description: String) {
-    Canvas(Modifier.size(18.dp).semantics { contentDescription = description }) {
-        val stroke = Stroke(1.4.dp.toPx())
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(size.width * 0.34f, size.height * 0.06f),
-            size = Size(size.width * 0.32f, size.height * 0.46f),
-            cornerRadius = CornerRadius(size.width * 0.16f, size.width * 0.16f),
-            style = stroke,
-        )
-        drawArc(
-            color = tint,
-            startAngle = 0f,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset(size.width * 0.18f, size.height * 0.28f),
-            size = Size(size.width * 0.64f, size.height * 0.40f),
-            style = stroke,
-        )
-        drawLine(tint, Offset(size.width / 2f, size.height * 0.70f), Offset(size.width / 2f, size.height * 0.86f), stroke.width)
-        drawLine(tint, Offset(size.width * 0.32f, size.height * 0.86f), Offset(size.width * 0.68f, size.height * 0.86f), stroke.width)
     }
 }
 

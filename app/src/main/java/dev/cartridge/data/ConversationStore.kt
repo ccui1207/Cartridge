@@ -30,6 +30,8 @@ internal class ConversationStore(
 
     suspend fun touch(id: Long, updatedAt: Long) = dao.touch(id, updatedAt)
 
+    suspend fun beginTurn(user: MessageEntity): Long = dao.beginTurn(user)
+
     suspend fun insertMessage(message: MessageEntity): Long = dao.insertMessage(message)
 
     suspend fun updateContent(id: Long, content: String, sourcesJson: String?) =

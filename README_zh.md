@@ -2,11 +2,11 @@
 
 [English](README.md) | **简体中文**
 
-在 Android 手机上把巡检描述和交接事项整理成结构化记录。首次下载约 2 GB 的 Qwen2.5-3B Q4_K_M，之后开飞行模式也能跑两个示例，结果可以复制为 JSON。
+Cartridge 让 Android 手机离线运行 GGUF 模型。你可以从模型中心切换基座，也可以在同一基座上热切换兼容的 LoRA 卡带。
 
 **[下载 Android APK](https://github.com/ccui1207/Cartridge/releases)** · 离线试用需要 **v0.4.0 或更高版本** · Android 8.0+（`arm64-v8a`）
 
-试用使用基座模型和内置提示词。Cartridge 也支持导入 `.cartridge` 卡带，在同一个基座上切换 LoRA 适配器。
+当前源码会根据加载的模型调整界面。文本卡带可在 manifest 中用 `"interface": "math"` 或 `"interface": "chat"` 指定数学或聊天界面。
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-111113?style=flat-square)
 ![Engine](https://img.shields.io/badge/Engine-llama.cpp%20%40%20dd3417bd-111113?style=flat-square)
@@ -16,7 +16,7 @@
 
 ## 界面与演示
 
-以下是 Pixel 9 的首次启动界面，以及在飞行模式下生成的交接清单。[观看两个离线任务的真机录屏（54 秒）](docs/trial-pixel9.mp4)。
+以下是 v0.4.0 在 Pixel 9 上的首次启动界面，以及在飞行模式下生成的交接清单。[观看两个离线任务的真机录屏（54 秒）](docs/trial-pixel9.mp4)。
 
 | 首次启动 | 离线交接结果 |
 | :---: | :---: |
@@ -49,7 +49,7 @@
   * **可选联网搜索**：默认纯离线。在设置里打开 **WEB SEARCH** 后，回答前可通过 **Tavily** 或自建 **SearXNG** 抓取精简摘要并附带来源引用。
 * **同会话 KV 前缀复用**。后续轮次复用匹配的 KV 前缀，只预填充剩余 token。历史裁剪可能缩短可复用前缀。遥测胶囊显示首字延迟。
 * **CPU 线程数可调**。设置中可选 2、4、6 或 8 线程。修改线程数会重建 `llama_context`，保留已映射的基座权重。
-* **可选 Vulkan GPU 后端（Beta）**。默认使用 CPU。在支持的构建和设备上，设置页把 **CPU** 和 **Vulkan Beta** 放在一起切换。两种推理后端的视觉投影都走 CPU。
+* **可选 Vulkan GPU 后端（Beta）**。默认使用 CPU。在支持的构建和设备上，设置页把 **CPU** 和 **GPU · Vulkan** 放在一起切换。两种推理后端的视觉投影都走 CPU。
 * **模型中心**从顶栏的模型名打开。可以导入本地 `.gguf`、选择下载顺序（**自动**、**魔搭**或 **HF**），或粘贴公开的魔搭 / Hugging Face 链接。链接带有配套 `mmproj` 时默认勾选。Android `dataSync` 前台服务负责后台下载，通知栏可查看进度和取消任务。
 * **当前运行模型**。 `CURRENT MODEL` 卡片显示当前基座、模态、体积、SHA-256 前缀和已挂载卡带。目录按完整 SHA-256 精确复用，本版本暂不支持分片 GGUF。
 * **实时语音舞台**。顶栏话筒用于导入语音对话模型；当前模型本身已是实时语音模型时，同一按钮进入舞台，支持实时字幕、流式语音播报和手动打断。端侧识别需要系统为当前语言安装可用的离线语音包，缺少时会回退到可能需要联网的系统 ASR。播报使用已安装的本地 TTS 语音。
@@ -132,8 +132,8 @@ python3 scripts/pack_cartridge.py \
 ## 快速上手
 
 1. 从 [Releases](https://github.com/ccui1207/Cartridge/releases) 下载并安装 `v0.4.0` 或更高版本的 APK，也可以[从源码构建](#从源码构建)。
-2. 在首页点 **下载并试用 · 2.0 GB**。应用会校验文件并自动加载基座。
-3. 打开飞行模式，点 **巡检记录** 或 **交接清单**，发送自动填入的示例。生成有效 JSON 后，应用会展示可读字段，并提供复制 JSON 的按钮。
+2. 在首页下载推荐的 Qwen2.5-3B（约 2 GB），或导入本地 GGUF。
+3. 模型加载后，打开飞行模式，发出第一条消息。
 
 要用自己的模型，可以从顶栏打开模型中心，导入 `.gguf` 或粘贴魔搭 / Hugging Face 链接，也可以加载配套的 `mmproj.gguf` 开启识图。加载基座后，可以从顶栏的卡带入口导入兼容的 `.cartridge`。
 

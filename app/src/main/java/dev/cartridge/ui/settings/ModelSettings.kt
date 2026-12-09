@@ -14,7 +14,6 @@ import dev.cartridge.data.download.DownloadStatus
 import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.engine.ThreadChoices
 import dev.cartridge.engine.snapThreadCount
-import dev.cartridge.engine.vulkanOptionEnabled
 import dev.cartridge.ui.ChatUiState
 import dev.cartridge.ui.theme.cartridgeColors
 
@@ -26,19 +25,12 @@ internal fun InferenceEngineSettings(
     onSelectBackend: (InferenceBackend) -> Unit,
 ) {
     val colors = cartridgeColors()
-    SettingsSectionCard("INFERENCE ENGINE") {
+    SettingsSectionCard("推理引擎") {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(
-                "BACKEND",
-                color = colors.muted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                letterSpacing = 0.8.sp,
-            )
             CartridgeSegmentedControl(
                 options = listOf(
                     "CPU" to InferenceBackend.CPU,
-                    "Vulkan Beta" to InferenceBackend.VULKAN,
+                    "GPU · Vulkan" to InferenceBackend.VULKAN,
                 ),
                 selected = state.backend,
                 enabled = { backend ->
@@ -47,11 +39,7 @@ internal fun InferenceEngineSettings(
                         InferenceBackend.VULKAN -> controls.vulkanSegmentEnabled
                     }
                 },
-                onSelect = { backend ->
-                    if (!controls.backendEnabled) return@CartridgeSegmentedControl
-                    if (backend == InferenceBackend.VULKAN && !controls.vulkanSegmentEnabled) return@CartridgeSegmentedControl
-                    onSelectBackend(backend)
-                },
+                onSelect = onSelectBackend,
                 modifier = Modifier.padding(top = 8.dp),
             )
             controls.lockCaption?.let { caption ->
@@ -64,7 +52,8 @@ internal fun InferenceEngineSettings(
                 )
             }
             val footnote = inferenceFootnote(
-                vulkanAvailable = vulkanOptionEnabled(state.vulkanBuilt, state.vulkanAvailable),
+                vulkanBuilt = state.vulkanBuilt,
+                vulkanAvailable = state.vulkanAvailable,
                 backend = state.backend,
                 deviceName = state.vulkanDeviceName,
             )
@@ -95,11 +84,13 @@ internal fun InferenceEngineSettings(
 }
 
 internal fun inferenceFootnote(
+    vulkanBuilt: Boolean,
     vulkanAvailable: Boolean,
     backend: InferenceBackend,
     deviceName: String,
 ): String? = when {
-    !vulkanAvailable -> "当前构建仅支持 CPU"
+    !vulkanBuilt -> "当前安装包仅支持 CPU"
+    !vulkanAvailable -> "当前设备没有可用的 Vulkan 后端"
     backend == InferenceBackend.VULKAN && deviceName.isNotBlank() -> deviceName
     else -> null
 }

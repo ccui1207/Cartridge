@@ -2,11 +2,11 @@
 
 **English** | [简体中文](README_zh.md)
 
-Turn inspection notes and shift handovers into structured records on Android. Download Qwen2.5-3B Q4_K_M once (about 2 GB), then run both examples in airplane mode and copy the resulting JSON.
+Run local GGUF models on Android. Switch base models from the model hub and swap compatible LoRA adapters while the same base stays loaded.
 
 **[Download the Android APK](https://github.com/ccui1207/Cartridge/releases)** · Offline trial requires **v0.4.0 or newer** · Android 8.0+ (`arm64-v8a`)
 
-The trial uses built-in prompts with the base model. Cartridge also supports importing `.cartridge` archives to switch LoRA adapters without reloading the base model.
+The source build adapts the interface to the active model. A text cartridge can request the math or chat interface with an optional `"interface": "math"` or `"interface": "chat"` in its manifest.
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-111113?style=flat-square)
 ![Engine](https://img.shields.io/badge/Engine-llama.cpp%20%40%20dd3417bd-111113?style=flat-square)
@@ -16,7 +16,7 @@ The trial uses built-in prompts with the base model. Cartridge also supports imp
 
 ## Demo & Screenshots
 
-The Pixel 9 screenshots show the first launch and a handover result in airplane mode. [Watch the two offline tasks (54 seconds)](docs/trial-pixel9.mp4).
+The v0.4.0 Pixel 9 screenshots show the first launch and a handover result in airplane mode. [Watch the two offline tasks (54 seconds)](docs/trial-pixel9.mp4).
 
 | First launch | Offline handover |
 | :---: | :---: |
@@ -49,7 +49,7 @@ Running multiple specialized LLMs on mobile typically requires reloading multi-g
   * **Optional Web Search**: Offline by default. The **WEB SEARCH** switch in Settings fetches concise snippets via **Tavily** or a self-hosted **SearXNG** instance before a reply.
 * **Same-Session KV Reuse** — Later turns reuse the matching KV prefix and prefill the remaining tokens. Trimming the chat history can shorten the reusable prefix. The telemetry capsule shows time to first token.
 * **CPU Thread Choice** — Settings offers 2, 4, 6, or 8 threads. Changing the thread count rebuilds `llama_context` and leaves the mapped base weights in place.
-* **Vulkan GPU Backend (Beta)** — CPU is the default. On supported builds and devices, Settings offers **CPU** and **Vulkan Beta** side by side. The vision projector runs on CPU with either inference backend.
+* **Vulkan GPU Backend (Beta)** — CPU is the default. On supported builds and devices, Settings offers **CPU** and **GPU · Vulkan** side by side. The vision projector runs on CPU with either inference backend.
 * **Model Hub** — Open it from the model name in the header. Import a local `.gguf`, choose the download order (**Auto**, **ModelScope**, or **HF**), or paste a public ModelScope / Hugging Face link. A matching `mmproj` is selected by default when a link provides one. Downloads continue in the background through Android's `dataSync` foreground service, with progress and a cancel action in the notification.
 * **Current Model** — The `CURRENT MODEL` card shows the active base, modality, size, SHA-256 prefix, and mounted cartridge. Catalog reuse requires an exact SHA-256 match. The hub supports single-file GGUF imports only.
 * **Realtime Voice Stage** — The header microphone imports a voice model. When the loaded model is already a realtime voice model, the same button opens the stage for live captions, streaming speech playback, and manual interruption. On-device ASR requires an available system offline speech pack for the selected language. When unavailable, Cartridge falls back to the system ASR, which may need Internet access. Playback uses an installed local TTS voice.
@@ -132,8 +132,8 @@ The packer needs Python 3.11 or later. Load the base model and any matching `mmp
 ## Quick Start
 
 1. Install the `v0.4.0` or newer APK from [Releases](https://github.com/ccui1207/Cartridge/releases), or [build from source](#build-from-source).
-2. On the home screen, tap **下载并试用 · 2.0 GB** (Download and try). The app verifies the download and opens the model automatically.
-3. Turn on airplane mode. Tap **巡检记录** (Inspection record) or **交接清单** (Handover checklist), then send the prefilled example. Valid JSON appears as readable fields with a JSON copy button.
+2. Download the recommended Qwen2.5-3B model (about 2 GB) or import a local GGUF.
+3. After the model loads, turn on airplane mode and send a message.
 
 To use your own model, open the model hub from the header and select a local `.gguf` or paste a ModelScope / Hugging Face link. The hub also accepts a matching `mmproj.gguf` for image input. Once a base is loaded, tap the cartridge chip to import a compatible `.cartridge`.
 

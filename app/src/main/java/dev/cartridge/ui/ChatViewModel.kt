@@ -393,12 +393,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         activeBase = restored.base
         artifactRegistry.register(restored.sha256, restored.base)
+        val savedCapability = sessions.readCapability()
+        val capability = savedCapability?.let(CapabilityCatalog::capability)?.takeIf {
+            CapabilityCatalog.artifact(it.baseArtifactId)?.sha256.equals(restored.sha256, ignoreCase = true)
+        }
+        if (savedCapability != capability?.id) sessions.saveCapability(null)
+        val profile = detectModelModality(
+            GgufHeaderInspector.inspect(restored.base),
+            CapabilityCatalog.modalityForSha(restored.sha256),
+            mmproj != null,
+        )
         val mounted = restored.lastCartridge?.takeIf { elapsed != null }
         uiState.update {
             it.copy(
                 modelReady = true,
                 modelLabel = restored.base.name,
                 modelSha256 = restored.sha256,
+                modelProfile = profile,
+                capabilityId = capability?.id,
+                capabilityPrompt = capability?.defaultSystemPrompt.orEmpty(),
                 modelBytes = restored.base.length(),
                 cartridges = restored.cartridges,
                 mountedId = mounted?.manifest?.id,
@@ -464,11 +477,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         val active = sessions.readCapability()?.let(CapabilityCatalog::capability)
         uiState.update {
-            val keepTrial = dev.cartridge.ui.trial.TrialTasks.tasks.any { task -> task.prompt == it.capabilityPrompt }
             it.copy(
                 capabilityPlans = plans,
                 mirrorPreference = sessions.readMirror(),
-                capabilityPrompt = if (keepTrial) it.capabilityPrompt else active?.defaultSystemPrompt.orEmpty(),
+                capabilityPrompt = active?.defaultSystemPrompt.orEmpty(),
             )
         }
     }
@@ -479,11 +491,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         profileKey = key
         val ticket = ++profileTicket
         val base = activeBase
+        val hash = uiState.value.modelSha256
         viewModelScope.launch(Dispatchers.IO) {
             val header = base?.takeIf { it.isFile }?.let { runCatching { GgufHeaderInspector.inspect(it) }.getOrNull() }
             if (ticket != profileTicket) return@launch
             uiState.update { state ->
-                if (ticket != profileTicket) {
+                if (ticket != profileTicket || state.modelSha256 != hash) {
                     state
                 } else {
                     state.copy(
@@ -809,11 +822,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (plan != null && plan.missingArtifacts.isEmpty()) activateCapability(id) else installCapability(id)
     }
 
-    fun applyTrialExample(taskId: String) {
-        val task = dev.cartridge.ui.trial.TrialTasks.task(taskId) ?: return
-        uiState.update { it.copy(capabilityPrompt = task.prompt, draft = task.example, error = "") }
-    }
-
     fun deleteCartridge(id: String) {
         if (!id.matches(Regex("[A-Za-z0-9._-]{1,64}"))) return
         val state = uiState.value
@@ -1045,13 +1053,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return null
         }
         val cartridge = snapshot.cartridges.firstOrNull { it.manifest.id == snapshot.mountedId }
-        val systemPrompt = cartridge?.manifest?.systemPrompt?.takeIf { it.isNotBlank() }
-            ?: snapshot.capabilityPrompt
-        val trialTaskId = if (cartridge == null && dev.cartridge.ui.trial.showsTrialTasks(true, snapshot.modelSha256)) {
-            dev.cartridge.ui.trial.TrialTasks.tasks.firstOrNull { it.prompt == systemPrompt }?.id
-        } else {
-            null
-        }
+        val systemPrompt = cartridge?.manifest?.systemPrompt?.takeIf { it.isNotBlank() } ?: snapshot.capabilityPrompt
+        val sentAt = android.os.SystemClock.elapsedRealtime()
         val storedImage = image?.let(images::keep)
         val history = snapshot.messages + ChatMessage("user", text, storedImage)
         val generationId = ++runId
@@ -1065,7 +1068,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 hint = "",
                 status = opening,
                 generating = true,
-                messages = history + ChatMessage("assistant", "", trialTaskId = trialTaskId),
+                messages = history + ChatMessage("assistant", ""),
                 telemetry = it.telemetry.copy(ttftMs = -1),
             )
         }
@@ -1080,7 +1083,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             fun token(piece: String): Boolean {
-                if (!appendToken(piece, alive())) return false
+                if (!appendToken(piece, alive(), sentAt)) return false
                 emitVoice { it.onToken(piece) }
                 return true
             }
@@ -1095,7 +1098,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val sessionId = ensureSession(snapshot.mountedId, text.ifBlank { "图片" }, now)
                     boundSession = sessionId
                     val relativeImage = storedImage?.let(images::relativePath)
-                    conversations.insertMessage(
+                    assistantId = conversations.beginTurn(
                         MessageEntity(
                             sessionId = sessionId,
                             role = "user",
@@ -1104,18 +1107,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             createdAt = now,
                         ),
                     )
-                    assistantId = conversations.insertMessage(
-                        MessageEntity(
-                            sessionId = sessionId,
-                            role = "assistant",
-                            content = "",
-                            imagePath = null,
-                            createdAt = now + 1,
-                            trialTaskId = trialTaskId,
-                        ),
-                    )
-                    conversations.touch(sessionId, now)
-                    publishConversations()
                     val plan = planPrompt(
                         history.map { ContextMessage(it.role, it.text, it.imagePath) },
                         systemPrompt,
@@ -1188,11 +1179,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (ex: Exception) {
                     if (ex is CancellationException) throw ex
                     val raw = ex.message ?: "生成失败"
-                    failure = if (dev.cartridge.ui.trial.showsTrialTasks(snapshot.modelReady, snapshot.modelSha256)) {
-                        dev.cartridge.ui.trial.trialFailureHint(raw)
-                    } else {
-                        raw
-                    }
+                    failure = raw
                     if (runId == generationId) uiState.update { it.copy(error = failure.orEmpty()) }
                 } finally {
                     if (assistantId != 0L) {
@@ -1491,6 +1478,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 hint = if (missing) "卡带已移除，已回到基座" else "",
                 messages = messages,
                 sessionId = session.id,
+                draft = "",
                 pendingImage = null,
                 generating = false,
                 mountedId = target?.manifest?.id,
@@ -1516,7 +1504,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun appendToken(piece: String, alive: Boolean): Boolean {
+    private fun appendToken(piece: String, alive: Boolean, sentAt: Long): Boolean {
         if (!alive) return false
         uiState.update { state ->
             val messages = state.messages.toMutableList()
@@ -1525,7 +1513,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val firstToken = last.text.isEmpty()
             messages[messages.lastIndex] = last.copy(text = last.text + piece)
             val ttft = if (firstToken) {
-                runCatching { NativeEngine.lastTtftMillis() }.getOrDefault(-1L)
+                android.os.SystemClock.elapsedRealtime() - sentAt
             } else {
                 state.telemetry.ttftMs
             }

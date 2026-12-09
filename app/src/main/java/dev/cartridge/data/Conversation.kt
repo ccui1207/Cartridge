@@ -73,6 +73,14 @@ interface ConversationDao {
     @Insert
     suspend fun insertMessage(message: MessageEntity): Long
 
+    @androidx.room.Transaction
+    suspend fun beginTurn(user: MessageEntity): Long {
+        insertMessage(user)
+        val assistantId = insertMessage(user.copy(role = "assistant", content = "", imagePath = null, createdAt = user.createdAt + 1))
+        touch(user.sessionId, user.createdAt)
+        return assistantId
+    }
+
     @Query("UPDATE messages SET content = :content, sources_json = :sourcesJson WHERE id = :id")
     suspend fun updateContent(id: Long, content: String, sourcesJson: String?)
 }

@@ -25,6 +25,7 @@ data class CartridgeManifest(
     val systemPrompt: String,
     val sampling: SamplingSpec,
     val grammarFile: String?,
+    val interfaceType: String? = null,
 )
 
 data class InstalledCartridge(
@@ -67,6 +68,7 @@ object CartridgeArchive {
         val sampling = root.obj("sampling")
         val grammar = root.optionalString("grammar_file")
         return CartridgeManifest(
+            interfaceType = root.optionalString("interface"),
             id = root.requiredString("id").also(::requireId),
             name = root.requiredString("name"),
             version = root.requiredString("version"),
@@ -220,6 +222,7 @@ object CartridgeArchive {
     }
 
     private fun manifestText(manifest: CartridgeManifest): String {
+        val interfaceField = manifest.interfaceType?.let { ",\n  \"interface\": ${jsonString(it)}" }.orEmpty()
         val grammar = manifest.grammarFile?.let { ",\n  \"grammar_file\": ${jsonString(it)}" }.orEmpty()
         return """
             {
@@ -230,7 +233,7 @@ object CartridgeArchive {
               "adapter_file": ${jsonString(manifest.adapterFile)},
               "scale": ${manifest.scale},
               "system_prompt": ${jsonString(manifest.systemPrompt)},
-              "sampling": { "temperature": ${manifest.sampling.temperature}, "top_p": ${manifest.sampling.topP} }$grammar
+              "sampling": { "temperature": ${manifest.sampling.temperature}, "top_p": ${manifest.sampling.topP} }$grammar$interfaceField
             }
         """.trimIndent()
     }
