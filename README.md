@@ -4,7 +4,7 @@
 
 Run GGUF models on Android with `llama.cpp`. One base stays mapped, LoRA cartridges hot-swap in milliseconds, and every model you have loaded stays in the hub for one-tap switching. Offline by default.
 
-**[Download the Android APK](https://github.com/ccui1207/Cartridge/releases)** · Android 8.0+ (`arm64-v8a`) · **v0.4.0** includes the offline trial demo
+**[Download the Android APK](https://github.com/ccui1207/Cartridge/releases)** · Android 8.0+ (`arm64-v8a`) · latest release **v0.4.1**
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-111113?style=flat-square)
 ![Engine](https://img.shields.io/badge/Engine-llama.cpp%20%40%20dd3417bd-111113?style=flat-square)

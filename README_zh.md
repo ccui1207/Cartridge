@@ -4,7 +4,7 @@
 
 用 `llama.cpp` 在 Android 上离线运行 GGUF 模型。基座只映射一次，LoRA 卡带毫秒级热切换；加载过的模型都留在模型中心，点一下即可切回。
 
-**[下载 Android APK](https://github.com/ccui1207/Cartridge/releases)** · Android 8.0+（`arm64-v8a`）· **v0.4.0** 包含离线试用演示
+**[下载 Android APK](https://github.com/ccui1207/Cartridge/releases)** · Android 8.0+（`arm64-v8a`）· 最新版本 **v0.4.1**
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-111113?style=flat-square)
 ![Engine](https://img.shields.io/badge/Engine-llama.cpp%20%40%20dd3417bd-111113?style=flat-square)
