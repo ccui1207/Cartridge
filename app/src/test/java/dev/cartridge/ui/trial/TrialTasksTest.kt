@@ -10,8 +10,8 @@ class TrialTasksTest {
     fun trialBaseIsThePublishedTextModel() {
         assertTrue(TrialTasks.baseSha256().length == 64)
         assertTrue(TrialTasks.baseBytes() > 0L)
-        assertEquals("下载并试用 · 2.0 GB", TrialTasks.downloadLabel(alreadyInstalled = false))
-        assertEquals("开始试用", TrialTasks.downloadLabel(alreadyInstalled = true))
+        assertEquals("下载 Qwen2.5-3B · 2.0 GB", TrialTasks.downloadLabel(alreadyInstalled = false))
+        assertEquals("打开 Qwen2.5-3B", TrialTasks.downloadLabel(alreadyInstalled = true))
     }
 
     @Test
@@ -19,7 +19,6 @@ class TrialTasksTest {
         assertEquals(listOf("巡检记录", "交接清单"), TrialTasks.tasks.map { it.title })
         TrialTasks.tasks.forEach { task ->
             assertTrue(task.example.isNotBlank())
-            assertTrue(task.prompt.contains("JSON"))
         }
     }
 
@@ -58,8 +57,8 @@ class TrialTasksTest {
 
     @Test
     fun modeLabelStaysHonestWithoutACartridge() {
-        assertEquals("基座提示词试用，未挂载卡带", trialModeLabel(null))
-        assertEquals("卡带 · hello", trialModeLabel("hello"))
+        assertNull(trialTaskFor("""{"owner":"李工"}""", null))
+        assertNull(trialTaskFor("""示例 {"site":"","item":"","result":"","note":""}""", null))
         assertTrue(showsTrialTasks(modelReady = true, modelSha256 = TrialTasks.baseSha256()))
         assertTrue(!showsTrialTasks(modelReady = false, modelSha256 = TrialTasks.baseSha256()))
         assertTrue(!showsTrialTasks(modelReady = true, modelSha256 = "ab".repeat(32)))

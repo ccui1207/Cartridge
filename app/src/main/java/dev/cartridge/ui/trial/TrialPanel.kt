@@ -1,77 +1,72 @@
 package dev.cartridge.ui.trial
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.ui.markdown.QuietCopy
-import dev.cartridge.ui.theme.Capsule
+import dev.cartridge.ui.markdown.CartridgeMarkdownText
 import dev.cartridge.ui.theme.CardShape
 import dev.cartridge.ui.theme.Hairline
 import dev.cartridge.ui.theme.cartridgeColors
 
 @Composable
-internal fun TrialTaskBar(
-    modeLabel: String,
-    onExample: (String) -> Unit,
-) {
-    val colors = cartridgeColors()
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(modeLabel, color = colors.muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TrialTasks.tasks.forEach { task ->
-                Text(
-                    task.title,
-                    modifier = Modifier
-                        .border(Hairline, colors.hairline, Capsule)
-                        .clickable { onExample(task.id) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    color = colors.ink,
-                    fontSize = 13.sp,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun TrialOutput(task: TrialTask, text: String) {
+internal fun TrialOutput(task: TrialTask, text: String, telemetry: String?) {
     val colors = cartridgeColors()
     val fields = readableTrialFields(task, text)
     val json = trialJsonText(text)
+    var expanded by rememberSaveable(text) { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp)
+            .clip(CardShape)
+            .background(colors.surface)
             .border(Hairline, colors.hairline, CardShape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Text(task.title, color = colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         if (fields == null) {
             Text(trialFailureHint("没有得到可解析的 JSON"), color = colors.muted, fontSize = 13.sp)
         } else {
             fields.forEach { (label, value) ->
-                Text("$label  $value", color = colors.ink, fontSize = 14.sp)
-            }
-            if (json != null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("JSON", modifier = Modifier.weight(1f), color = colors.muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                    QuietCopy(json)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(label, modifier = Modifier.weight(0.95f), color = colors.muted, fontSize = 13.sp)
+                    Text(value, modifier = Modifier.weight(3f), color = colors.ink, fontSize = 14.sp)
                 }
             }
         }
+        if (text.isNotBlank()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (expanded) "收起原文" else "查看原文",
+                    modifier = Modifier.weight(1f).clickable(role = Role.Button) { expanded = !expanded }
+                        .padding(vertical = 12.dp),
+                    color = colors.muted,
+                    fontSize = 13.sp,
+                )
+                if (json != null) QuietCopy(json, Modifier.heightIn(min = 44.dp), label = "复制 JSON")
+            }
+            if (expanded) CartridgeMarkdownText(text)
+        }
+        if (!telemetry.isNullOrBlank()) Text(telemetry, color = colors.muted, fontSize = 11.sp)
     }
 }

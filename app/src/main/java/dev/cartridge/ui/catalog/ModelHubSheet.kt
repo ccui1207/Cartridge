@@ -50,7 +50,9 @@ internal fun ModelHubSheet(
     onCancelCapabilityInstall: () -> Unit,
     onResolveModelLink: (String) -> Unit,
     onDownloadResolvedModel: (String, Boolean) -> Unit,
-    expandImport: Boolean = false,
+    onActivate: (String) -> Unit,
+    onSwitchModel: (String) -> Unit = {},
+    onRemoveModel: (String) -> Unit = {},
 ) {
     val colors = cartridgeColors()
     ModalBottomSheet(
@@ -77,7 +79,7 @@ internal fun ModelHubSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (expandImport) "导入语音对话模型" else "模型中心",
+                    "模型中心",
                     modifier = Modifier.weight(1f),
                     color = colors.ink,
                     fontSize = 17.sp,
@@ -108,7 +110,9 @@ internal fun ModelHubSheet(
                         onPickModel = onPickModel,
                         onPickMmproj = onPickMmproj,
                         onUnloadMmproj = onUnloadMmproj,
-                        initialImportExpanded = expandImport,
+                        onActivate = onActivate,
+                        onSwitchModel = onSwitchModel,
+                        onRemoveModel = onRemoveModel,
                     )
                 }
             }

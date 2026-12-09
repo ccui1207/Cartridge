@@ -12,6 +12,7 @@ data class DetectedModelProfile(
     val requiresCompanionMmproj: Boolean,
     val hasCompanionMmproj: Boolean,
     val detectionSource: String,
+    val mathSpecialist: Boolean = false,
 )
 
 const val SOURCE_GGUF = "GGUF_METADATA"
@@ -50,6 +51,7 @@ internal fun detectModelModality(
         requiresCompanionMmproj = modality == ModelModality.MULTIMODAL_VISION && !hasCompanionMmproj,
         hasCompanionMmproj = hasCompanionMmproj,
         detectionSource = source,
+        mathSpecialist = modality == ModelModality.TEXT && mathName.containsMatchIn(name),
     )
 }
 
@@ -88,3 +90,5 @@ private val REALTIME_TOKENS = listOf(
     "ultravox",
     "audio",
 )
+
+private val mathName = Regex("""(?i)(?:^|[^a-z])math(?:ematics|stral)?(?:$|[^a-z])|deepseekmath""")

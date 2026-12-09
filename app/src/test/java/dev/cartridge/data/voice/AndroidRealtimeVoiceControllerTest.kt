@@ -86,7 +86,7 @@ class AndroidRealtimeVoiceControllerTest {
         assertEquals(null, llm.prompt)
     }
 
-    @Test fun systemAsrUnavailableReturnsToReadyWithOfflinePackGuide() {
+    @Test fun systemAsrUnavailableReturnsToReadyWithActionableGuidance() {
         for (code in listOf(
             SpeechRecognizer.ERROR_NETWORK,
             SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
@@ -98,20 +98,58 @@ class AndroidRealtimeVoiceControllerTest {
             asr.current.onError(recognitionError(SpeechSource.SYSTEM, code))
             assertEquals(VoiceSessionState.READY, controller.session.value)
             assertEquals(SpeechSource.SYSTEM, controller.presentation.value.source)
-            assertTrue(controller.presentation.value.showOfflinePackGuide)
+            assertTrue(controller.presentation.value.actions.contains(VoiceAction.USE_ENGLISH))
+            assertTrue(controller.presentation.value.actions.contains(VoiceAction.OPEN_VOICE_SETTINGS))
             assertTrue(tts.released)
             assertEquals(null, llm.prompt)
         }
         controller.startListening()
-        assertFalse(controller.presentation.value.showOfflinePackGuide)
+        assertTrue(controller.presentation.value.actions.isEmpty())
     }
 
-    @Test fun onDeviceFailureDoesNotShowSystemOfflinePackGuide() {
+    @Test fun onDeviceFailureDoesNotOfferSystemGuidance() {
         controller.startListening()
         asr.current.onSource(SpeechSource.ON_DEVICE)
         asr.current.onError(recognitionError(SpeechSource.ON_DEVICE, SpeechRecognizer.ERROR_NETWORK))
         assertEquals(VoiceSessionState.READY, controller.session.value)
-        assertFalse(controller.presentation.value.showOfflinePackGuide)
+        assertTrue(controller.presentation.value.actions.isEmpty())
+    }
+
+    @Test fun useEnglishRestartsListening() {
+        controller.startListening()
+        asr.current.onError(SpeechInputError("没有中文包", listOf(VoiceAction.USE_ENGLISH)))
+        assertEquals(VoiceSessionState.READY, controller.session.value)
+        val before = asr.starts
+
+        assertTrue(controller.useEnglish())
+
+        assertEquals(before + 1, asr.starts)
+        assertEquals(VoiceSessionState.LISTENING, controller.session.value)
+        assertEquals(null, controller.presentation.value.error)
+    }
+
+    @Test fun downloadLanguagePackExplainsWhatHappensNext() {
+        assertTrue(controller.downloadLanguagePack())
+
+        assertEquals("正在下载语音包，完成后重新点麦克风", controller.presentation.value.error)
+        assertTrue(controller.presentation.value.actions.isEmpty())
+
+        asr.downloadSupported = false
+        assertFalse(controller.downloadLanguagePack())
+        assertEquals(VoiceSessionState.READY, controller.session.value)
+        assertTrue(controller.presentation.value.actions.contains(VoiceAction.OPEN_VOICE_SETTINGS))
+    }
+
+    @Test fun playbackFailureOffersTtsSettings() {
+        controller.startListening()
+        asr.current.onFinal("first")
+        llm.current.onToken("一句。")
+        val utterance = tts.spoken.keys.first()
+
+        tts.listener.onError(utterance, "请在系统文字转语音设置中安装中文语音包")
+
+        assertEquals(VoiceSessionState.READY, controller.session.value)
+        assertTrue(controller.presentation.value.actions.contains(VoiceAction.OPEN_TTS_SETTINGS))
     }
 
     @Test fun stoppingReleasesAudioAndDoesNotRestartAfterLateCallbacks() {
@@ -129,12 +167,15 @@ class AndroidRealtimeVoiceControllerTest {
 
     private class FakeAsr : SpeechInputEngine {
         var starts = 0
+        var downloadSupported = true
         lateinit var current: SpeechInputEngine.Listener
         override fun start(listener: SpeechInputEngine.Listener) {
             starts++
             current = listener
         }
         override fun stop() = Unit
+        override fun useEnglish(): Boolean = true
+        override fun downloadLanguagePack(): Boolean = downloadSupported
     }
 
     private class FakeTts : SpeechOutputEngine {

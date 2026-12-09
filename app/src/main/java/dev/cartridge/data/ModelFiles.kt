@@ -56,6 +56,26 @@ internal class ModelFiles(private val files: File, private val resolver: Content
         candidate?.parentFile?.delete()
     }
 
+    /** True for a transient copy made by a local import (`models/import-XXXX/<name>`). */
+    fun isImportCopy(path: String): Boolean = isImportCopy(models, path)
+
+    /**
+     * Deletes a model file that lives under `models/` and the import directory that held it.
+     * Paths outside `models/` are refused so a stale record cannot delete unrelated files.
+     */
+    fun deleteModelFile(path: String): Boolean {
+        val root = models.canonicalFile
+        val target = runCatching { File(path).canonicalFile }.getOrNull() ?: return false
+        if (target == root || !target.toPath().startsWith(root.toPath())) return false
+        val deleted = target.delete()
+        var directory = target.parentFile
+        while (directory != null && directory != root && directory.toPath().startsWith(root.toPath())) {
+            if (directory.list()?.isNotEmpty() == true || !directory.delete()) break
+            directory = directory.parentFile
+        }
+        return deleted
+    }
+
     fun removeProjection(path: String?) {
         if (path == File(models, "mmproj.gguf").absolutePath) File(path).delete()
     }
@@ -114,6 +134,17 @@ internal class ProjectionImport(val destination: File, val partial: File) {
     fun discard() {
         partial.delete()
     }
+}
+
+/**
+ * True when [path] is a transient local-import copy. Both sides are canonicalized because
+ * Android exposes the same file as `/data/user/0/...` and `/data/data/...`.
+ */
+internal fun isImportCopy(models: File, path: String): Boolean {
+    val parent = File(path).parentFile ?: return false
+    val root = runCatching { models.canonicalFile }.getOrDefault(models)
+    val directory = runCatching { parent.canonicalFile }.getOrDefault(parent)
+    return directory.parentFile == root && directory.name.startsWith("import-")
 }
 
 private fun ContentResolver.displayName(uri: Uri): String {

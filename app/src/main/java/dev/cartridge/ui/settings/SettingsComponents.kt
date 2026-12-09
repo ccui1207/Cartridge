@@ -2,6 +2,9 @@ package dev.cartridge.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +80,7 @@ internal fun <T> CartridgeSegmentedControl(
         modifier
             .fillMaxWidth()
             .height(36.dp)
+            .selectableGroup()
             .clip(Pill)
             .border(Hairline, colors.hairline, Pill)
             .padding(2.dp),
@@ -97,7 +101,7 @@ internal fun <T> CartridgeSegmentedControl(
                             else -> Color.Transparent
                         },
                     )
-                    .clickable(enabled = can) { onSelect(value) },
+                    .selectable(selected = on, enabled = can, role = Role.RadioButton) { onSelect(value) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

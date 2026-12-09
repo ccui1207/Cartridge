@@ -9,6 +9,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import dev.cartridge.data.voice.RealtimeVoiceController
 import dev.cartridge.data.voice.SpeechSource
 import dev.cartridge.data.voice.UnboundRealtimeVoiceController
+import dev.cartridge.data.voice.VoiceAction
 import dev.cartridge.data.voice.VoicePresentation
 import dev.cartridge.data.voice.VoiceSessionState
 import dev.cartridge.ui.adaptive.RealtimeVoiceStage
@@ -77,8 +78,8 @@ private fun VoiceGuidancePreview() {
         VoiceSessionState.READY,
         VoicePresentation(
             source = SpeechSource.SYSTEM,
-            error = "语音识别网络不可用，请重试",
-            showOfflinePackGuide = true,
+            error = "当前语言未检测到可用的离线语音包，网络识别也不可用。可以改用英文识别。",
+            actions = listOf(VoiceAction.USE_ENGLISH, VoiceAction.OPEN_VOICE_SETTINGS),
         ),
     )
 }
@@ -94,7 +95,6 @@ private fun VoiceUnboundPreview() {
                 modelLabel = "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
                 messages = emptyList(),
                 onRequestListening = {},
-                onReturnToText = {},
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -115,7 +115,6 @@ private fun VoiceFrame(
                 modelLabel = "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
                 messages = messages,
                 onRequestListening = {},
-                onReturnToText = {},
                 modifier = Modifier.fillMaxSize(),
                 initialCaptionsOpen = captions,
             )

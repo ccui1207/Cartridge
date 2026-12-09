@@ -52,6 +52,7 @@ internal fun Composer(
     onPickImage: () -> Unit,
     onClearImage: () -> Unit,
     imageEnabled: Boolean = false,
+    placeholder: String = "输入消息",
 ) {
     val colors = cartridgeColors()
     val canSend = (state.draft.isNotBlank() || state.pendingImage != null) && !state.busy
@@ -106,7 +107,7 @@ internal fun Composer(
                 decorationBox = { inner ->
                     Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                         if (state.draft.isEmpty()) {
-                            Text("输入消息", color = colors.faint, fontSize = 16.sp)
+                            Text(placeholder, color = colors.faint, fontSize = 16.sp)
                         }
                         inner()
                     }

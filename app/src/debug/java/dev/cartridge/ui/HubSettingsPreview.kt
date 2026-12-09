@@ -26,7 +26,6 @@ import dev.cartridge.ui.catalog.DeviceMemorySnapshot
 import dev.cartridge.engine.vulkanOptionEnabled
 import dev.cartridge.ui.chat.CartridgePickerSheet
 import dev.cartridge.ui.chat.TitleBar
-import dev.cartridge.ui.chat.VoiceModelSwitchSheet
 import dev.cartridge.ui.chat.cartridgeBar
 import dev.cartridge.ui.chat.modelCapsuleLabel
 import dev.cartridge.ui.settings.AssistantSettings
@@ -230,7 +229,6 @@ private fun StartEmptyPreview() {
             modalityBadge = null,
             cartridgeLabel = null,
             onCartridge = {},
-            onMic = {},
             onMenu = {},
             onSettings = {},
             onCapabilities = {},
@@ -249,7 +247,6 @@ private fun StartLoadedPreview() {
             modalityBadge = "TEXT",
             cartridgeLabel = strip.label,
             onCartridge = {},
-            onMic = {},
             onMenu = {},
             onSettings = {},
             onCapabilities = {},
@@ -273,21 +270,6 @@ private fun CartridgePickerPreview() {
             onDelete = {},
             onImport = {},
             onRename = {},
-        )
-    }
-}
-
-@Preview(name = "Voice Switch Light", showBackground = true, widthDp = 390, heightDp = 420)
-@Preview(name = "Voice Switch Dark", showBackground = true, widthDp = 390, heightDp = 420, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun VoiceSwitchPreview() {
-    CartridgeTheme {
-        VoiceModelSwitchSheet(
-            installed = emptyList(),
-            onDismiss = {},
-            onUseInstalled = {},
-            onImportLocal = {},
-            onOpenHub = {},
         )
     }
 }

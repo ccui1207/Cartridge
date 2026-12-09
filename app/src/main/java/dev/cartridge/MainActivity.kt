@@ -99,7 +99,6 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onBeginTrial = viewModel::beginTrial,
-                onApplyTrialExample = viewModel::applyTrialExample,
                 onPickModel = {
                     viewModel.onPickerOpened()
                     pickModel.launch(arrayOf("*/*"))
@@ -135,13 +134,15 @@ class MainActivity : ComponentActivity() {
                 onDownloadCatalog = { requestDownload("catalog:$it") },
                 onCancelCatalog = viewModel::cancelCatalog,
                 onMountCatalog = viewModel::mountCatalog,
-                onInstallCapability = { requestDownload("capability:$it") },
                 onActivateCapability = viewModel::activateCapability,
+                onInstallCapability = { requestDownload("capability:$it") },
                 onCancelCapabilityInstall = viewModel::cancelCapabilityInstall,
                 onSelectMirror = viewModel::setMirrorPreference,
                 onResolveModelLink = viewModel::resolveModelLink,
                 onDownloadResolvedModel = { id, companion -> requestDownload("remote:$id", companion) },
                 onDeleteCartridge = viewModel::deleteCartridge,
+                onSwitchModel = viewModel::switchModel,
+                onRemoveModel = viewModel::removeModel,
             )
         }
     }

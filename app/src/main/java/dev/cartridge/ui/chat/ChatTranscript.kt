@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +37,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.cartridge.displayName
-import dev.cartridge.ui.ChatMessage
 import dev.cartridge.ui.ChatUiState
 import dev.cartridge.ui.Telemetry
 import dev.cartridge.ui.markdown.CartridgeMarkdownText
@@ -49,6 +49,8 @@ import dev.cartridge.ui.theme.MonoMeta
 import dev.cartridge.ui.theme.Tag
 import dev.cartridge.ui.theme.TurnShape
 import dev.cartridge.ui.theme.cartridgeColors
+import dev.cartridge.ui.trial.TrialTasks
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val EmptyPrompts = listOf(
@@ -63,25 +65,26 @@ internal fun ModelGate(
     modifier: Modifier,
     onPickModel: () -> Unit,
     onBeginTrial: () -> Unit,
+    onCancelTrial: () -> Unit,
 ) {
     val colors = cartridgeColors()
-    val installed = state.capabilityPlans[dev.cartridge.ui.trial.TrialTasks.BASE_CAPABILITY]
+    val installed = state.capabilityPlans[TrialTasks.BASE_CAPABILITY]
         ?.missingArtifacts?.isEmpty() == true
-    val progress = state.capabilityInstall?.takeIf { it.capabilityId == dev.cartridge.ui.trial.TrialTasks.BASE_CAPABILITY && !it.done }
+    val progress = state.capabilityInstall?.takeIf {
+        it.capabilityId == TrialTasks.BASE_CAPABILITY && !it.done && it.error == null
+    }
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (state.busy && state.status.isNotEmpty()) {
-            Text(
-                state.status,
-                color = colors.muted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-            )
-        }
+        Text("在手机上运行模型", color = colors.ink, fontSize = 23.sp, textAlign = TextAlign.Center)
+        Text(
+            "从 Qwen2.5-3B 开始，或导入自己的 GGUF 模型。",
+            color = colors.muted,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+        )
         if (progress != null) {
             Text(
                 "正在下载 ${progress.percent}%",
@@ -89,16 +92,24 @@ internal fun ModelGate(
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
             )
+            Text(
+                "取消下载",
+                modifier = Modifier.clickable(onClick = onCancelTrial).padding(12.dp),
+                color = colors.ink,
+                fontSize = 14.sp,
+            )
+        } else {
+            Text(
+                TrialTasks.downloadLabel(installed),
+                modifier = Modifier
+                    .clip(Capsule)
+                    .background(colors.inverse)
+                    .clickable(enabled = !state.busy, onClick = onBeginTrial)
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                color = colors.onInverse,
+                fontSize = 14.sp,
+            )
         }
-        Text(
-            dev.cartridge.ui.trial.TrialTasks.downloadLabel(installed),
-            modifier = Modifier
-                .background(colors.inverse, Capsule)
-                .clickable(enabled = progress == null && !state.busy, onClick = onBeginTrial)
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-            color = colors.onInverse,
-            fontSize = 14.sp,
-        )
         Text(
             "导入本地模型",
             modifier = Modifier
@@ -116,37 +127,56 @@ internal fun Transcript(
     state: ChatUiState,
     modifier: Modifier,
     onPrompt: (String) -> Unit,
+    mathPage: Boolean = false,
 ) {
     val listState = rememberLazyListState()
-    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.text, state.status) {
-        if (state.messages.isNotEmpty()) listState.scrollToItem(state.messages.lastIndex)
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(state.sessionId, state.messages.size) {
+        if (state.messages.isNotEmpty()) listState.scrollToItem(0)
     }
     if (state.messages.isEmpty()) {
-        EmptyTranscript(state, onPrompt, modifier)
+        EmptyTranscript(state, onPrompt, modifier, mathPage)
         return
     }
-    LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        state = listState,
-        verticalArrangement = Arrangement.spacedBy(28.dp),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp),
-    ) {
-        items(state.messages.size) { index ->
-            MessageRow(state, index)
+    val colors = cartridgeColors()
+    Box(modifier.fillMaxWidth()) {
+        LazyColumn(
+            modifier = Modifier.matchParentSize(),
+            state = listState,
+            reverseLayout = true,
+            verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.Bottom),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 16.dp),
+        ) {
+            items(state.messages.size, key = { state.messages.lastIndex - it }) { index ->
+                MessageRow(state, state.messages.lastIndex - index)
+            }
+        }
+        if (listState.canScrollBackward) {
+            Text(
+                "回到最新",
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
+                    .clip(Capsule).background(colors.inverse)
+                    .clickable { scope.launch { listState.scrollToItem(0) } }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                color = colors.onInverse,
+                fontSize = 13.sp,
+            )
         }
     }
 }
 
 @Composable
-private fun EmptyTranscript(state: ChatUiState, onPrompt: (String) -> Unit, modifier: Modifier) {
+private fun EmptyTranscript(state: ChatUiState, onPrompt: (String) -> Unit, modifier: Modifier, mathPage: Boolean) {
     val colors = cartridgeColors()
     val mounted = state.cartridges.firstOrNull { it.manifest.id == state.mountedId }
+    val examples = if (mathPage) listOf("解方程 x² − 5x + 6 = 0，并写出步骤", "证明 √2 是无理数") else EmptyPrompts
     val cartridge = mounted?.let { displayName(state.names[it.manifest.id], it.manifest.name) }
     Column(
         modifier.fillMaxWidth().padding(horizontal = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (mathPage) Text("数学推理", color = colors.ink, fontSize = 23.sp)
         if (cartridge != null) {
             Text(
                 cartridge,
@@ -161,7 +191,7 @@ private fun EmptyTranscript(state: ChatUiState, onPrompt: (String) -> Unit, modi
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            EmptyPrompts.forEach { prompt ->
+            examples.forEach { prompt ->
                 Text(
                     prompt,
                     modifier = Modifier
@@ -170,7 +200,7 @@ private fun EmptyTranscript(state: ChatUiState, onPrompt: (String) -> Unit, modi
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     color = colors.ink,
                     fontSize = 13.sp,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -185,28 +215,21 @@ private fun MessageRow(state: ChatUiState, index: Int) {
     val last = index == state.messages.lastIndex
     val streaming = last && state.generating
     if (message.role != "user") {
+        val task = message.trialTaskId?.let(TrialTasks::task)
+        val telemetry = if (last) formatTurnTelemetry(state.telemetry) else null
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             message.imagePath?.let { path ->
                 ChatImage(path, Modifier.heightIn(max = 220.dp).clip(CardShape))
             }
             when {
+                task != null && streaming -> Text("正在生成${task.title}…", color = colors.muted, fontSize = 14.sp)
+                task != null -> dev.cartridge.ui.trial.TrialOutput(task, message.text, telemetry)
                 message.text.isNotEmpty() -> CartridgeMarkdownText(message.text)
                 streaming -> BreathingDot()
             }
             if (message.sources.isNotEmpty()) SourceRow(message.sources)
-            if (!streaming) {
-                val isTrialBase = dev.cartridge.ui.trial.showsTrialTasks(state.modelReady, state.modelSha256)
-                val task = if (message.trialTaskId != null || isTrialBase) {
-                    dev.cartridge.ui.trial.trialTaskFor(message.text, message.trialTaskId)
-                } else {
-                    null
-                }
-                if (task != null) {
-                    dev.cartridge.ui.trial.TrialOutput(task, message.text)
-                }
-                if (message.text.isNotEmpty()) {
-                    AssistantActions(message.text, if (last) formatTurnTelemetry(state.telemetry) else null)
-                }
+            if (!streaming && task == null && message.text.isNotEmpty()) {
+                AssistantActions(message.text, telemetry)
             }
         }
         return
