@@ -41,6 +41,15 @@ data class ConversationListItem(
     val updatedAt: Long,
 )
 
+/** One base model that was loaded before and can be mapped again from the model hub. */
+data class LibraryModel(
+    val sha256: String,
+    val label: String,
+    val path: String,
+    val bytes: Long,
+    val available: Boolean,
+)
+
 data class RemoteImportState(
     val loading: Boolean = false,
     val result: RemoteRepoResult? = null,
@@ -57,6 +66,7 @@ data class ChatUiState(
     val error: String = "",
     val cartridges: List<InstalledCartridge> = emptyList(),
     val mountedId: String? = null,
+    val library: List<LibraryModel> = emptyList(),
     val messages: List<ChatMessage> = emptyList(),
     val draft: String = "",
     val generating: Boolean = false,

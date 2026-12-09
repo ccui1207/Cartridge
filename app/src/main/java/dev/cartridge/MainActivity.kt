@@ -141,6 +141,8 @@ class MainActivity : ComponentActivity() {
                 onResolveModelLink = viewModel::resolveModelLink,
                 onDownloadResolvedModel = { id, companion -> requestDownload("remote:$id", companion) },
                 onDeleteCartridge = viewModel::deleteCartridge,
+                onSwitchModel = viewModel::switchModel,
+                onRemoveModel = viewModel::removeModel,
             )
         }
     }

@@ -25,9 +25,11 @@ import dev.cartridge.data.ChatImageStore
 import dev.cartridge.data.ConversationStore
 import dev.cartridge.data.MessageEntity
 import dev.cartridge.data.ModelFiles
+import dev.cartridge.data.ModelLibraryStore
 import dev.cartridge.data.RestoredSession
 import dev.cartridge.data.SessionEntity
 import dev.cartridge.data.SessionPreferences
+import dev.cartridge.data.StoredModel
 import dev.cartridge.data.cartridgeDatabase
 import dev.cartridge.data.catalog.ArtifactAvailability
 import dev.cartridge.data.catalog.ArtifactType
@@ -35,17 +37,21 @@ import dev.cartridge.data.catalog.CapabilityCatalog
 import dev.cartridge.data.catalog.MirrorPreference
 import dev.cartridge.data.catalog.RemoteRepoResolver
 import dev.cartridge.data.catalog.SwitchMode
+import dev.cartridge.data.catalog.artifactFile
 import dev.cartridge.data.catalog.determineSwitchMode
 import dev.cartridge.data.catalog.resolve
 import dev.cartridge.data.catalogDestination
 import dev.cartridge.data.download.DownloadCoordinator
+import dev.cartridge.data.dropModel
 import dev.cartridge.data.installedCatalogIds
 import dev.cartridge.data.modality.GgufHeaderInspector
 import dev.cartridge.data.modality.detectModelModality
+import dev.cartridge.data.upsertModel
 import dev.cartridge.data.voice.AndroidRealtimeVoiceController
 import dev.cartridge.data.voice.AndroidSpeechInputEngine
 import dev.cartridge.data.voice.AndroidTtsOutputEngine
 import dev.cartridge.data.voice.VoiceLanguageModel
+import dev.cartridge.data.withCartridge
 import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.engine.NativeEngine
 import dev.cartridge.engine.VulkanDeviceInfo
@@ -82,6 +88,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val gate = Mutex()
     private val conversations = ConversationStore(cartridgeDatabase(application).conversations(), application.filesDir)
     private var names: Map<String, String> = decodeCartridgeNames(sessions.readNames())
+    private val modelLibrary = ModelLibraryStore(application)
+    @Volatile private var storedModels: List<StoredModel> = modelLibrary.read()
     private var activeSessionId: Long? = null
     @Volatile private var runId = 0L
     private val webSearch = WebSearchRepository()
@@ -104,6 +112,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             busy = true,
             status = "正在恢复基座模型",
             names = names,
+            library = storedModels.map(::libraryModel),
             searchProvider = sessions.readSearchProvider(),
             tavilyKey = sessions.readTavilyKey(),
             searxngUrl = sessions.readSearxngUrl(),
@@ -180,6 +189,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     init {
         ProcessLifecycleOwner.get().lifecycle.addObserver(background)
         viewModelScope.launch(Dispatchers.IO) { gate.withLock { restoreSession() } }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                adoptExistingModels()
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (_: Exception) {
+                // A failed migration must not block the restore path; it retries on next launch.
+            }
+        }
         viewModelScope.launch {
             downloads.states.collect { downloads ->
                 uiState.update {
@@ -295,7 +313,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     sessions.saveMmproj(null)
                     models.removeProjection(previousMmproj)
                     showReady(RestoredSession(dest, hash, cartridges, null))
-                    models.removeBase(previousBase)
                 } catch (ex: Exception) {
                     if (ex is CancellationException) throw ex
                     val recovered = !openingCandidate || (previousBase != null && runCatching {
@@ -330,6 +347,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                                 capabilityPlans = it.capabilityPlans,
                                 capabilityInstall = it.capabilityInstall,
                                 modelProfile = it.modelProfile,
+                                library = it.library,
                                 telemetry = it.telemetry,
                             )
                         }
@@ -430,6 +448,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 ),
             )
         }
+        rememberLoadedModel(restored, mounted?.manifest?.id)
     }
 
     fun importCartridge(uri: Uri) {
@@ -622,10 +641,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (capability.availability != ArtifactAvailability.READY || state.busy || state.generating) return
         refreshCapabilities()
         val plan = uiState.value.capabilityPlans[id] ?: return
-        if (plan.missingArtifacts.isNotEmpty()) {
-            uiState.update { it.copy(error = "请先获取这个能力") }
-            return
-        }
+        // The cached plan only holds artifacts verified earlier in this process. Verification
+        // runs below on IO, so a cold cache must not reject the switch before it is attempted.
         val mode = determineSwitchMode(capability, CapabilityCatalog.artifacts, state.modelSha256)
         uiState.update {
             it.copy(
@@ -639,8 +656,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     val root = getApplication<Application>().filesDir
                     val verified = plan.requiredArtifacts.associate { artifact ->
-                        artifact.id to (artifactRegistry.findVerified(artifact.sha256, root)
-                            ?: throw IllegalStateException("${artifact.displayName} 的 SHA-256 校验未通过，请重新下载"))
+                        val file = artifactRegistry.findVerified(artifact.sha256, root)
+                            ?: throw IllegalStateException("请先下载 ${artifact.displayName}")
+                        artifact.id to file
                     }
                     if (mode == SwitchMode.BASE_RELOAD) {
                         val base = CapabilityCatalog.artifact(capability.baseArtifactId) ?: error("缺少基座")
@@ -762,9 +780,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 sessions.saveCapability(null)
                 uiState.update { it.copy(capabilityId = null, capabilityPrompt = "") }
             }
-            if (previousBase != null && previousBase.absolutePath != file.absolutePath) {
-                models.removeBase(previousBase)
-            }
             uiState.update { it.copy(mmprojReady = false, mmprojLabel = "") }
             scheduleModelProfile()
             return true
@@ -801,12 +816,109 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         capabilityPlans = it.capabilityPlans,
                         capabilityInstall = it.capabilityInstall,
                         modelProfile = it.modelProfile,
+                        library = it.library,
                         telemetry = it.telemetry,
                     )
                 }
                 state.copy(busy = false, status = "", error = ex.message ?: "模型加载失败", names = names)
             }
             return false
+        }
+    }
+
+    /**
+     * Maps a base model that was loaded before. The file stays in the library, so this only
+     * reloads the native mapping and remounts the cartridge last used with that base. A base
+     * that belongs to a catalog capability goes through [activateCapability] so its system
+     * prompt and companion projector come back with it.
+     */
+    fun switchModel(sha256: String) {
+        val state = uiState.value
+        if (state.busy || state.generating) return
+        val target = state.library.firstOrNull { it.sha256.equals(sha256, ignoreCase = true) } ?: return
+        if (state.modelReady && state.modelSha256.equals(target.sha256, ignoreCase = true)) {
+            uiState.update { it.copy(hint = "这个模型已经在使用", error = "") }
+            return
+        }
+        if (!target.available) {
+            uiState.update { it.copy(error = "模型文件不存在，请重新导入", hint = "") }
+            publishLibrary()
+            return
+        }
+        val capabilityId = CapabilityCatalog.capabilities
+            .firstOrNull {
+                CapabilityCatalog.artifact(it.baseArtifactId)?.sha256.equals(target.sha256, ignoreCase = true)
+            }
+            ?.id
+        if (capabilityId != null && catalogCapabilityComplete(capabilityId)) {
+            activateCapability(capabilityId)
+            return
+        }
+        voice.stop()
+        NativeEngine.cancel()
+        uiState.update { it.copy(busy = true, status = "正在切换模型…", error = "", hint = "") }
+        viewModelScope.launch(Dispatchers.IO) {
+            gate.withLock {
+                if (!openLocalBase(File(target.path), target.sha256)) return@withLock
+                activeSessionId = null
+                val lastCartridge = storedModels.firstOrNull {
+                    it.sha256.equals(target.sha256, ignoreCase = true)
+                }?.lastCartridgeId
+                val mounted = lastCartridge?.let { id ->
+                    uiState.value.cartridges.firstOrNull { it.manifest.id == id }
+                }
+                if (mounted != null) {
+                    runCatching {
+                        val elapsed = mountNative(mounted)
+                        showSwitch(mounted, elapsed)
+                    }
+                }
+                publishLibrary()
+            }
+        }
+    }
+
+    /**
+     * A capability is worth re-activating only when every file it needs is on disk. A base
+     * mapped without its projector or cartridge still switches, just as a plain base.
+     */
+    private fun catalogCapabilityComplete(capabilityId: String): Boolean {
+        val capability = CapabilityCatalog.capability(capabilityId) ?: return false
+        val root = getApplication<Application>().filesDir
+        val ids = listOfNotNull(
+            capability.baseArtifactId,
+            capability.cartridgeArtifactId,
+            capability.optionalMmprojArtifactId,
+        )
+        return ids.all { id ->
+            val artifact = CapabilityCatalog.artifact(id) ?: return@all false
+            artifactFile(root, artifact).isFile
+        }
+    }
+
+    /** Deletes a saved model and its file. The active model is kept so the app stays usable. */
+    fun removeModel(sha256: String) {
+        val state = uiState.value
+        if (state.busy || state.generating) return
+        if (state.modelReady && state.modelSha256.equals(sha256, ignoreCase = true)) {
+            uiState.update { it.copy(hint = "当前模型正在使用，不能移除") }
+            return
+        }
+        val entry = storedModels.firstOrNull { it.sha256.equals(sha256, ignoreCase = true) } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            gate.withLock {
+                models.deleteModelFile(entry.path)
+                storedModels = dropModel(storedModels, entry.sha256)
+                modelLibrary.write(storedModels)
+                publishLibrary()
+                uiState.update {
+                    it.copy(
+                        hint = "已移除 ${entry.label}",
+                        catalogReady = installedCatalogIds(getApplication<Application>().filesDir),
+                    )
+                }
+                refreshCapabilities()
+            }
         }
     }
 
@@ -1561,6 +1673,122 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 ),
             )
         }
+        rememberCartridge(cartridge?.manifest?.id)
+    }
+
+    /**
+     * Records a base model in the library so the hub can map it again later. A cartridge
+     * recorded before is kept when the new load does not mount one (a plain base reload).
+     * Paths are canonicalized because Android exposes one file as both `/data/user/0/...`
+     * and `/data/data/...`, and comparing the raw strings can delete the live copy.
+     */
+    private fun rememberLoadedModel(restored: RestoredSession, cartridgeId: String?) {
+        val now = System.currentTimeMillis()
+        val loadedPath = canonicalPath(restored.base.absolutePath) ?: restored.base.absolutePath
+        val entry = StoredModel(
+            sha256 = restored.sha256.lowercase(),
+            path = loadedPath,
+            label = modelLabel(restored.sha256, restored.base.name),
+            bytes = restored.base.length(),
+            addedAt = now,
+            lastUsedAt = now,
+            lastCartridgeId = cartridgeId,
+        )
+        val duplicateImport = storedModels.firstOrNull { model ->
+            model.sha256.equals(entry.sha256, ignoreCase = true) &&
+                models.isImportCopy(model.path) &&
+                canonicalPath(model.path) != loadedPath
+        }
+        if (duplicateImport != null) models.deleteModelFile(duplicateImport.path)
+        val kept = storedModels.filterNot { model ->
+            canonicalPath(model.path) == loadedPath &&
+                !model.sha256.equals(entry.sha256, ignoreCase = true)
+        }
+        storedModels = upsertModel(kept, entry)
+        modelLibrary.write(storedModels)
+        publishLibrary()
+    }
+
+    private fun canonicalPath(path: String): String? = runCatching { File(path).canonicalPath }.getOrNull()
+
+    private fun rememberCartridge(cartridgeId: String?) {
+        val sha = uiState.value.modelSha256
+        if (sha.isBlank()) return
+        val existing = storedModels.firstOrNull { it.sha256.equals(sha, ignoreCase = true) } ?: return
+        if (existing.lastCartridgeId == cartridgeId) return
+        storedModels = withCartridge(storedModels, sha, cartridgeId)
+        modelLibrary.write(storedModels)
+        publishLibrary()
+    }
+
+    private fun libraryModel(entry: StoredModel): LibraryModel = LibraryModel(
+        sha256 = entry.sha256,
+        label = entry.label,
+        path = entry.path,
+        bytes = entry.bytes,
+        available = entry.path.isNotBlank() && File(entry.path).isFile,
+    )
+
+    private fun modelLabel(sha256: String, fallback: String): String =
+        CapabilityCatalog.artifacts.firstOrNull {
+            it.type == ArtifactType.BASE_MODEL && it.sha256.equals(sha256, ignoreCase = true)
+        }?.displayName?.takeIf { it.isNotBlank() } ?: fallback
+
+    /**
+     * One-time migration for models older builds left on disk: local import copies and
+     * catalog bases are hashed once and added to the library, so they stay switchable.
+     * Projectors (`clip` architecture) and partial downloads are skipped.
+     */
+    private suspend fun adoptExistingModels() {
+        if (modelLibrary.scanDone) return
+        // Lets the restore pass register the active base first, so it is not hashed twice.
+        gate.withLock { }
+        val modelsDir = File(getApplication<Application>().filesDir, "models")
+        val candidates = buildList {
+            modelsDir.listFiles()
+                ?.filter { it.isFile && it.name.endsWith(".gguf", ignoreCase = true) }
+                ?.let(::addAll)
+            modelsDir.listFiles()
+                ?.filter { it.isDirectory && it.name.startsWith("import-") }
+                ?.forEach { directory ->
+                    directory.listFiles()
+                        ?.filter { it.isFile && it.name.endsWith(".gguf", ignoreCase = true) }
+                        ?.let(::addAll)
+                }
+        }
+        for (file in candidates) {
+            if (file.length() < MIN_ADOPTED_MODEL_BYTES) continue
+            if (storedModels.any { it.path == file.absolutePath }) continue
+            val header = GgufHeaderInspector.inspect(file)
+            if (!header.valid || header.architecture.isNullOrBlank()) continue
+            // Projectors store a `clip` architecture; they are companions, not bases.
+            if (header.architecture == "clip") continue
+            val hash = runCatching { models.checksum(file) }.getOrNull() ?: continue
+            if (storedModels.any { it.sha256.equals(hash, ignoreCase = true) }) continue
+            val size = file.length()
+            val changedAt = file.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
+            gate.withLock {
+                if (storedModels.any { it.sha256.equals(hash, ignoreCase = true) }) return@withLock
+                storedModels = upsertModel(
+                    storedModels,
+                    StoredModel(
+                        sha256 = hash.lowercase(),
+                        path = canonicalPath(file.absolutePath) ?: file.absolutePath,
+                        label = modelLabel(hash, file.name),
+                        bytes = size,
+                        addedAt = changedAt,
+                        lastUsedAt = changedAt,
+                    ),
+                )
+                modelLibrary.write(storedModels)
+                publishLibrary()
+            }
+        }
+        modelLibrary.scanDone = true
+    }
+
+    private fun publishLibrary() {
+        uiState.update { it.copy(library = storedModels.map(::libraryModel)) }
     }
 
     private fun renderPrompt(turns: List<ChatMessage>, system: String): String {
@@ -1587,3 +1815,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 }
+
+/** Anything smaller is unlikely to be a base model, so the library migration skips it. */
+private const val MIN_ADOPTED_MODEL_BYTES = 64L * 1024L * 1024L

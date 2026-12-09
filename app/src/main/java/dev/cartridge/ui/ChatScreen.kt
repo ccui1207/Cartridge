@@ -88,6 +88,8 @@ fun ChatScreen(
     onResolveModelLink: (String) -> Unit,
     onDownloadResolvedModel: (String, Boolean) -> Unit,
     onDeleteCartridge: (String) -> Unit,
+    onSwitchModel: (String) -> Unit,
+    onRemoveModel: (String) -> Unit,
 ) {
     CartridgeTheme {
         val colors = cartridgeColors()
@@ -253,6 +255,8 @@ fun ChatScreen(
                     onCancelCapabilityInstall = onCancelCapabilityInstall,
                     onResolveModelLink = onResolveModelLink,
                     onDownloadResolvedModel = onDownloadResolvedModel,
+                    onSwitchModel = onSwitchModel,
+                    onRemoveModel = onRemoveModel,
                 )
             }
             if (cartridgeOpen) {

@@ -51,6 +51,8 @@ internal fun ModelHubSheet(
     onResolveModelLink: (String) -> Unit,
     onDownloadResolvedModel: (String, Boolean) -> Unit,
     onActivate: (String) -> Unit,
+    onSwitchModel: (String) -> Unit = {},
+    onRemoveModel: (String) -> Unit = {},
 ) {
     val colors = cartridgeColors()
     ModalBottomSheet(
@@ -109,6 +111,8 @@ internal fun ModelHubSheet(
                         onPickMmproj = onPickMmproj,
                         onUnloadMmproj = onUnloadMmproj,
                         onActivate = onActivate,
+                        onSwitchModel = onSwitchModel,
+                        onRemoveModel = onRemoveModel,
                     )
                 }
             }

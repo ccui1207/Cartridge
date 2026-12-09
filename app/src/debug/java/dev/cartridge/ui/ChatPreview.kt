@@ -113,5 +113,7 @@ private fun PreviewHost(state: ChatUiState) {
         onResolveModelLink = {},
         onDownloadResolvedModel = { _, _ -> },
         onDeleteCartridge = {},
+        onSwitchModel = {},
+        onRemoveModel = {},
     )
 }
