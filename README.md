@@ -2,11 +2,9 @@
 
 **English** | [简体中文](README_zh.md)
 
-Run local GGUF models on Android. Switch base models from the model hub and swap compatible LoRA adapters while the same base stays loaded.
+Run GGUF models on Android with `llama.cpp`. One base stays mapped, LoRA cartridges hot-swap in milliseconds, and every model you have loaded stays in the hub for one-tap switching. Offline by default.
 
-**[Download the Android APK](https://github.com/ccui1207/Cartridge/releases)** · Offline trial requires **v0.4.0 or newer** · Android 8.0+ (`arm64-v8a`)
-
-The source build adapts the interface to the active model. A text cartridge can request the math or chat interface with an optional `"interface": "math"` or `"interface": "chat"` in its manifest.
+**[Download the Android APK](https://github.com/ccui1207/Cartridge/releases)** · Android 8.0+ (`arm64-v8a`) · **v0.4.0** includes the offline trial demo
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(arm64--v8a)-111113?style=flat-square)
 ![Engine](https://img.shields.io/badge/Engine-llama.cpp%20%40%20dd3417bd-111113?style=flat-square)
@@ -14,73 +12,49 @@ The source build adapts the interface to the active model. A text cartridge can 
 
 ---
 
-## Demo & Screenshots
+## Screenshots
 
-The v0.4.0 Pixel 9 screenshots show the first launch and a handover result in airplane mode. [Watch the two offline tasks (54 seconds)](docs/trial-pixel9.mp4).
-
-| First launch | Offline handover |
-| :---: | :---: |
-| <img src="docs/trial-start.png" alt="Download and try button on first launch" width="240"> | <img src="docs/trial-handover.png" alt="Handover fields and JSON in airplane mode" width="240"> |
-
-<details>
-<summary>Chat, settings, and model hub</summary>
-
-| Chat | Settings | Model hub |
+| First launch | Chat | Model hub |
 | :---: | :---: | :---: |
-| ![Chat UI](docs/screenshot-chat.png) | ![Settings UI](docs/screenshot-settings.png) | ![Model hub](docs/screenshot-catalog.png) |
+| <img src="docs/trial-start.png" alt="First launch" width="220"> | <img src="docs/screenshot-chat.png" alt="Chat" width="220"> | <img src="docs/screenshot-catalog.png" alt="Model hub" width="220"> |
 
-</details>
+| Settings | Live voice | v0.4.0 offline trial |
+| :---: | :---: | :---: |
+| <img src="docs/screenshot-settings.png" alt="Settings" width="220"> | <img src="docs/screenshot-voice.png" alt="Live voice" width="220"> | <img src="docs/trial-handover.png" alt="Offline handover result" width="220"> |
 
----
-
-## Core Architecture
-
-Running multiple specialized LLMs on mobile typically requires reloading multi-gigabyte weights or maintaining separate base models. **Cartridge** decouples the foundation model from task-specific capabilities:
-
-* **Resident Base Model (`mmap`)**: Loads a single GGUF base model once and keeps its memory mapping address intact across adapter switches and lifecycle transitions.
-* **Millisecond LoRA Hot-Swapping**: Dynamically mounts and swaps LoRA adapters (`llama_set_adapters_lora`) in **4–12 ms** without restarting the process or re-reading base weights.
-* **SHA-256 Base Binding**: Every `.cartridge` archive declares its target `base_model_sha256`. The engine verifies the checksum against the loaded base model before mounting and rejects mismatched adapters.
-* **Constrained Structured Output (GBNF)**: Cartridges can bundle an optional `grammar.gbnf` file alongside per-adapter sampling parameters (`temperature`, `system_prompt`) to enforce strict output schemas such as JSON.
-* **Optional Multimodal Vision (`mtmd`)**: Integrates `llama.cpp`'s `mtmd` module (`mmproj.gguf`) for on-device image understanding. Selected images are downscaled on a background thread (max edge `672px`, JPEG 85%) prior to encoding.
-* **Offline-First Workspace**:
-  * **Session-Linked Cartridges**: Multi-turn chat history persisted locally via Room; switching sessions automatically hot-swaps to the session's bound cartridge.
-  * **Cold-Start Restoration**: Automatically restores the last used base model, `mmproj.gguf`, and active cartridge on app launch.
-  * **Custom Cartridge Naming**: Local alias overrides stored independently without modifying `.cartridge` archives or breaking checksums.
-  * **Optional Web Search**: Offline by default. The **WEB SEARCH** switch in Settings fetches concise snippets via **Tavily** or a self-hosted **SearXNG** instance before a reply.
-* **Same-Session KV Reuse** — Later turns reuse the matching KV prefix and prefill the remaining tokens. Trimming the chat history can shorten the reusable prefix. The telemetry capsule shows time to first token.
-* **CPU Thread Choice** — Settings offers 2, 4, 6, or 8 threads. Changing the thread count rebuilds `llama_context` and leaves the mapped base weights in place.
-* **Vulkan GPU Backend (Beta)** — CPU is the default. On supported builds and devices, Settings offers **CPU** and **GPU · Vulkan** side by side. The vision projector runs on CPU with either inference backend.
-* **Model Hub** — Open it from the model name in the header. Import a local `.gguf`, choose the download order (**Auto**, **ModelScope**, or **HF**), or paste a public ModelScope / Hugging Face link. A matching `mmproj` is selected by default when a link provides one. Downloads continue in the background through Android's `dataSync` foreground service, with progress and a cancel action in the notification.
-* **Current Model** — The `CURRENT MODEL` card shows the active base, modality, size, SHA-256 prefix, and mounted cartridge. Catalog reuse requires an exact SHA-256 match. The hub supports single-file GGUF imports only.
-* **Realtime Voice Stage** — The header microphone imports a voice model. When the loaded model is already a realtime voice model, the same button opens the stage for live captions, streaming speech playback, and manual interruption. On-device ASR requires an available system offline speech pack for the selected language. When unavailable, Cartridge falls back to the system ASR, which may need Internet access. Playback uses an installed local TTS voice.
+[Watch the v0.4.0 offline trial on Pixel 9 (54 s)](docs/trial-pixel9.mp4).
 
 ---
 
-## On-Device Benchmarks (Google Pixel 9)
+## Features
 
-Earlier CPU measurements on Google Pixel 9 (Tensor G4, `arm64-v8a` NDK build).
-
-| Metric | Measurement | Notes |
-| :--- | :--- | :--- |
-| **Adapter Hot-Swap Latency** | **4 – 12 ms** | Pure base → Adapter A → Adapter B → Adapter A (`9 / 5 / 9 ms`) |
-| **Memory Stability (Stress)** | **6,422 – 6,446 MiB** VmRSS | 15 consecutive swaps + 3 background round-trips; ended 12.3 MiB lower than start |
-| **3B `Q4_K_M` Footprint** | **~2,865 MiB** VmRSS | ~55% lower RSS compared to higher-precision test weights |
-| **3B `Q4_K_M` Decode Speed** | **~5.7 tok/s** | Offline generation on device CPU |
-
-A separate Pixel 9 comparison used the same local Qwen2.5-3B-Instruct `Q4_K_M` base and the same prompt in a fresh text conversation for each backend.
-
-| Backend | First token | Decode speed |
-| :--- | ---: | ---: |
-| CPU (4 threads) | 892 ms | 7.06 tok/s |
-| Vulkan Beta (Mali-G715) | 2,861 ms | 7.56 tok/s |
-
-The Vulkan run decoded slightly faster and took longer to produce the first token. These are single-run measurements. In a separate Vulkan check, switching Base → JSON cartridge → Base → JSON cartridge took 10, 11, and 8 ms, and the cartridge produced grammar-constrained JSON.
+* **Resident base model** — The GGUF is mapped once with `mmap`. Adapter swaps and thread-count changes rebuild only `llama_context`, never the weights.
+* **Fast LoRA cartridges** — `llama_set_adapters_lora` mounts and swaps adapters in **4–12 ms** without restarting the process.
+* **Verified binding** — Each `.cartridge` declares `base_model_sha256`. Imports for a different base are rejected, and only cartridges bound to the loaded base are listed.
+* **Local model library** — Every base you load stays on disk and in the hub. Tap to switch back, remove to delete the file; nothing is re-downloaded or re-copied.
+* **Structured output** — Cartridges can bundle a GBNF grammar (`grammar.gbnf`) and sampling settings to force valid JSON or another schema.
+* **Vision** — Attach a matching `mmproj.gguf` for image input. Images are downscaled to a 672 px edge at JPEG 85% before encoding.
+* **Offline workspace** — Room-backed sessions bound to cartridges, cold-start restore of the base, `mmproj` and cartridge, custom cartridge names, and optional Tavily / SearXNG search.
+* **Realtime voice stage** — Live captions, streamed speech and barge-in for voice models. It uses the system ASR/TTS and explains what to install when a language pack is missing.
+* **CPU or Vulkan** — CPU is the default. Builds with a Vulkan SDK expose **GPU · Vulkan** in Settings; the vision projector always runs on CPU.
 
 ---
 
-## The `.cartridge` Format
+## Benchmarks (Pixel 9, Tensor G4)
 
-A `.cartridge` file is a standard ZIP archive containing a manifest, a LoRA adapter in GGUF format, and an optional GBNF grammar file:
+| Metric | Result | Notes |
+| :--- | ---: | :--- |
+| Adapter hot-swap | **4–12 ms** | Base → A → B → A measured at `9 / 5 / 9 ms` |
+| Memory stability | **6,422–6,446 MiB** RSS | 15 consecutive swaps + 3 background round-trips |
+| 3B `Q4_K_M` footprint | **~2,865 MiB** RSS | ~55% lower than higher-precision weights |
+| 3B `Q4_K_M` decode | **~5.7 tok/s** | Offline CPU generation |
+| CPU vs Vulkan | 892 ms / 7.06 tok/s · 2,861 ms / 7.56 tok/s | Same base and prompt, one run each; Vulkan decodes slightly faster but starts slower |
+
+---
+
+## The `.cartridge` format
+
+A cartridge is a ZIP archive with a manifest, a GGUF LoRA adapter, and an optional grammar:
 
 ```text
 my-extractor.cartridge
@@ -88,8 +62,6 @@ my-extractor.cartridge
 ├── adapter.gguf
 └── grammar.gbnf        # optional
 ```
-
-### Example `manifest.json`
 
 ```json
 {
@@ -101,101 +73,74 @@ my-extractor.cartridge
   "grammar_file": "grammar.gbnf",
   "scale": 1.0,
   "system_prompt": "Extract entities into valid JSON.",
-  "sampling": {
-    "temperature": 0.2,
-    "top_p": 0.9
-  }
+  "sampling": { "temperature": 0.2, "top_p": 0.9 }
 }
 ```
 
-`scale` and `sampling.top_p` are required. `grammar_file` is optional.
+`scale` and `sampling.top_p` are required; `grammar_file` and `system_prompt` are optional. A text cartridge may also request the math or chat shell with `"interface": "math"` or `"interface": "chat"`.
 
-### Packing a Cartridge
-
-Use `scripts/pack_cartridge.py` to compute the base model's SHA-256 and package your adapter:
+Pack one with Python 3.11+ (the script hashes the base for you):
 
 ```bash
 python3 scripts/pack_cartridge.py \
-  --id json-extractor \
-  --name "JSON Extractor" \
-  --base /path/to/base-model.gguf \
-  --adapter /path/to/lora-adapter.gguf \
-  --grammar /path/to/grammar.gbnf \
-  --temperature 0.2 \
+  --id json-extractor --name "JSON Extractor" \
+  --base /path/to/base-model.gguf --adapter /path/to/lora-adapter.gguf \
+  --grammar /path/to/grammar.gbnf --temperature 0.2 \
   --output dist/json-extractor.cartridge
 ```
 
-The packer needs Python 3.11 or later. Load the base model and any matching `mmproj` from the model hub.
+---
+
+## Quick start
+
+1. Install the APK (v0.4.0+) or [build from source](#build-from-source).
+2. Download the recommended Qwen2.5-3B (~2 GB) from the first-launch screen, or import a local GGUF.
+3. Turn on airplane mode and send a message. Switch models from the hub at any time; a loaded model is never deleted.
+
+To use your own model, open the hub from the model name and pick a local `.gguf` or paste a ModelScope / Hugging Face link. Add a matching `mmproj.gguf` for image input, and import `.cartridge` files from the cartridge chip.
+
+If something breaks, open an issue with your device, Android version and the step you reached: [GitHub Issues](https://github.com/ccui1207/Cartridge/issues).
 
 ---
 
-## Quick Start
+## Build from source
 
-1. Install the `v0.4.0` or newer APK from [Releases](https://github.com/ccui1207/Cartridge/releases), or [build from source](#build-from-source).
-2. Download the recommended Qwen2.5-3B model (about 2 GB) or import a local GGUF.
-3. After the model loads, turn on airplane mode and send a message.
-
-To use your own model, open the model hub from the header and select a local `.gguf` or paste a ModelScope / Hugging Face link. The hub also accepts a matching `mmproj.gguf` for image input. Once a base is loaded, tap the cartridge chip to import a compatible `.cartridge`.
-
-If you try the offline flow, share your device model, Android version, and the step you reached in [GitHub Issues](https://github.com/ccui1207/Cartridge/issues). Use sample text when attaching screenshots.
-
----
-
-## Build from Source
-
-### Prerequisites
-* Android Studio / JDK 17+
-* Android SDK & NDK (configured in `local.properties`)
-* CMake 3.22+ & Ninja
-
-### Clone & Build
-
-Clone with `--recursive` so `third_party/llama.cpp` (pinned at `dd3417bd`) is initialized:
+Requires JDK 17+, Android SDK/NDK (set `sdk.dir` in `local.properties`), CMake 3.22+ and Ninja. Clone with submodules:
 
 ```bash
 git clone --recursive https://github.com/ccui1207/Cartridge.git
 cd Cartridge
+./gradlew :app:testDebugUnitTest :app:assembleDebug   # gradlew.bat on Windows
 ```
 
-Run unit tests and build the Debug APK. On Windows, use `gradlew.bat`.
+Vulkan is optional and off unless an SDK is detected. Point `VULKAN_SDK` at an SDK, or set `vulkan.sdk.dir` / `vulkan.headers.dir` in `local.properties`; the build needs `vulkan.hpp`, `glslc` and a host C/C++ compiler. Force it with `-PenableVulkan=true` or keep CPU with `-PenableVulkan=false`.
 
-```bash
-./gradlew :app:testDebugUnitTest :app:assembleDebug
-```
-
-Vulkan is optional and stays off unless a SDK is detected. Set `VULKAN_SDK`, or `vulkan.sdk.dir` / `vulkan.headers.dir` in `local.properties`. `glslc` may come from that SDK or the NDK `shader-tools`, and the build links the NDK `libvulkan.so`. Force it with `./gradlew :app:assembleDebug -PenableVulkan=true`, or keep the CPU build with `-PenableVulkan=false`.
-
-### Optional Release Signing
-
-`assembleRelease` builds without signing credentials by default. To sign a release APK locally, configure either `local.properties` or environment variables (ignored by Git):
+Release signing is optional. Provide the keystore through environment variables or untracked `local.properties`:
 
 ```bash
 export CARTRIDGE_KEYSTORE_PATH=/path/to/release.keystore
-export CARTRIDGE_KEYSTORE_PASSWORD=your_store_password
-export CARTRIDGE_KEY_ALIAS=your_key_alias
-export CARTRIDGE_KEY_PASSWORD=your_key_password
-
+export CARTRIDGE_KEYSTORE_PASSWORD=store_password
+export CARTRIDGE_KEY_ALIAS=key_alias
+export CARTRIDGE_KEY_PASSWORD=key_password
 ./gradlew :app:assembleRelease
 ```
 
-The same values can be written in untracked `local.properties` as `cartridge.keystore.path`, `cartridge.keystore.password`, `cartridge.key.alias`, and `cartridge.key.password`. Use forward slashes in a keystore path.
+The same values go in `local.properties` as `cartridge.keystore.path`, `cartridge.keystore.password`, `cartridge.key.alias` and `cartridge.key.password`.
 
 ---
 
-## Project Structure
+## Project structure
 
 ```text
 ├── app/src/main/
-│   ├── cpp/                 # JNI bridge & CMake build (links llama + mtmd, MTMD_VIDEO=OFF)
+│   ├── cpp/                 # JNI bridge and CMake build (links llama + mtmd)
 │   └── java/.../
-│       ├── data/            # Room DB, ModelFiles, ChatImageStore, SessionRestore
-│       ├── search/          # Optional Tavily & SearXNG client
-│       └── ui/              # Jetpack Compose UI (chat/, catalog/, adaptive/, markdown/, drawer/, settings/, theme/)
-├── cpp/                     # Core C++ LlamaEngine (mmap base, LoRA swap, GBNF, mtmd)
-├── scripts/
-│   └── pack_cartridge.py    # CLI packager with automatic base SHA-256 binding
-└── third_party/
-    └── llama.cpp/           # Pinned submodule @ dd3417bd
+│       ├── data/            # Room DB, ModelFiles, ModelLibrary, voice and download code
+│       ├── search/          # Optional Tavily / SearXNG client
+│       └── ui/              # Compose UI (chat, catalog, adaptive, settings, ...)
+├── cpp/                     # LlamaEngine: mmap base, LoRA swap, GBNF, mtmd
+├── scripts/pack_cartridge.py
+└── third_party/llama.cpp/   # Pinned submodule @ dd3417bd
 ```
 
 ---
