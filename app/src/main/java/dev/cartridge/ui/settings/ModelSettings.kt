@@ -10,13 +10,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,6 +38,8 @@ import dev.cartridge.ui.ChatUiState
 import dev.cartridge.ui.theme.CardShape
 import dev.cartridge.ui.theme.Hairline
 import dev.cartridge.ui.theme.cartridgeColors
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 internal fun InferenceEngineSettings(
@@ -112,13 +122,13 @@ internal fun inferenceFootnote(
 @Composable
 internal fun ModelTuningSettings(
     state: ChatUiState,
-    onSelectTemplate: (PromptTemplate) -> Unit,
+    tuning: ModelTuningActions,
 ) {
     val colors = cartridgeColors()
     SettingsSectionCard("模型适配") {
         Column(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("对话模板", color = colors.ink, fontSize = 14.sp)
             PromptTemplate.entries.chunked(4).forEach { row ->
@@ -127,12 +137,11 @@ internal fun ModelTuningSettings(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     row.forEach { template ->
-                        PromptTemplateChip(
-                            template = template,
+                        TuningChip(
+                            label = template.label,
                             selected = state.promptTemplate == template,
                             modifier = Modifier.weight(1f),
-                            onClick = { onSelectTemplate(template) },
-                        )
+                        ) { tuning.onTemplate(template) }
                     }
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -143,13 +152,91 @@ internal fun ModelTuningSettings(
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
             )
+
+            Text("上下文窗口", color = colors.ink, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ContextOptions.forEach { option ->
+                    val selected = if (option.tokens == null) {
+                        state.contextAuto
+                    } else {
+                        !state.contextAuto && state.contextTokens == option.tokens
+                    }
+                    TuningChip(
+                        label = option.label,
+                        selected = selected,
+                        modifier = Modifier.weight(1f),
+                    ) { tuning.onContext(option.tokens) }
+                }
+            }
+            Text(
+                if (state.contextAuto) "自动：按模型训练窗口和设备内存选择" else "当前 ${state.contextTokens} tokens",
+                color = colors.muted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+            )
+
+            Text("采样", color = colors.ink, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            TuningSliderRow(
+                label = "温度",
+                value = state.temperature,
+                range = 0f..2f,
+                steps = 19,
+                format = { String.format(Locale.US, "%.2f", it) },
+                onChange = { tuning.onTemperature(it) },
+            )
+            TuningSliderRow(
+                label = "Top-P",
+                value = state.topP,
+                range = 0.05f..1f,
+                steps = 18,
+                format = { String.format(Locale.US, "%.2f", it) },
+                onChange = { tuning.onTopP(it) },
+            )
+            TuningSliderRow(
+                label = "Top-K",
+                value = state.topK.toFloat(),
+                range = 0f..100f,
+                steps = 19,
+                format = { if (it.roundToInt() <= 0) "关闭" else it.roundToInt().toString() },
+                onChange = { tuning.onTopK(it.roundToInt()) },
+            )
+            TuningSliderRow(
+                label = "最大回复",
+                value = state.maxTokens.toFloat(),
+                range = 128f..1024f,
+                steps = 13,
+                format = { it.roundToInt().toString() },
+                onChange = { tuning.onMaxTokens(it.roundToInt()) },
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "按模型系列推荐的默认值",
+                    color = colors.muted,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                CompactAction(label = "恢复默认", enabled = true, onClick = tuning.onReset)
+            }
         }
     }
 }
 
+private data class ContextOption(val label: String, val tokens: Int?)
+
+private val ContextOptions = listOf(
+    ContextOption("自动", null),
+    ContextOption("2K", 2048),
+    ContextOption("4K", 4096),
+    ContextOption("8K", 8192),
+)
+
 @Composable
-private fun PromptTemplateChip(
-    template: PromptTemplate,
+private fun TuningChip(
+    label: String,
     selected: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
@@ -165,10 +252,54 @@ private fun PromptTemplateChip(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            template.label,
+            label,
             color = if (selected) colors.onInverse else colors.ink,
             fontSize = 12.sp,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TuningSliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    format: (Float) -> String,
+    onChange: (Float) -> Unit,
+) {
+    val colors = cartridgeColors()
+    var local by remember(value) { mutableFloatStateOf(value) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            color = colors.muted,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            modifier = Modifier.width(62.dp),
+        )
+        Slider(
+            value = local,
+            onValueChange = { local = it },
+            onValueChangeFinished = { onChange(local) },
+            valueRange = range,
+            steps = steps,
+            colors = SliderDefaults.colors(
+                thumbColor = colors.ink,
+                activeTrackColor = colors.ink,
+                inactiveTrackColor = colors.hairline,
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            format(local),
+            color = colors.ink,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(52.dp),
         )
     }
 }

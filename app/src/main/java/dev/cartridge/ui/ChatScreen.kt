@@ -26,7 +26,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cartridge.data.catalog.ArtifactType
-import dev.cartridge.context.PromptTemplate
 import dev.cartridge.data.catalog.MirrorPreference
 import dev.cartridge.data.voice.RealtimeVoiceController
 import dev.cartridge.ui.adaptive.MmprojGuide
@@ -47,6 +46,7 @@ import dev.cartridge.ui.chat.cartridgeBar
 import dev.cartridge.ui.chat.modelCapsuleLabel
 import dev.cartridge.ui.chat.Transcript
 import dev.cartridge.ui.drawer.SessionDrawer
+import dev.cartridge.ui.settings.ModelTuningActions
 import dev.cartridge.ui.settings.RenameDialog
 import dev.cartridge.ui.settings.SettingsSheet
 import dev.cartridge.engine.InferenceBackend
@@ -82,7 +82,7 @@ fun ChatScreen(
     onSaveSearch: (String, String, String) -> Unit,
     onSelectThreads: (Int) -> Unit,
     onSelectBackend: (InferenceBackend) -> Unit,
-    onSelectTemplate: (PromptTemplate) -> Unit,
+    tuning: ModelTuningActions,
     onProbeVulkan: () -> Unit,
     onDownloadCatalog: (String) -> Unit,
     onCancelCatalog: (String) -> Unit,
@@ -243,7 +243,7 @@ fun ChatScreen(
                     onSaveSearch = onSaveSearch,
                     onSelectThreads = onSelectThreads,
                     onSelectBackend = onSelectBackend,
-                    onSelectTemplate = onSelectTemplate,
+                    tuning = tuning,
                     onToggleSearch = onToggleSearch,
                 )
             }

@@ -64,7 +64,7 @@ public:
     using TokenCallback = std::function<bool(const std::string& piece)>;
 
     static constexpr size_t kLruCapacity = 3;
-    static constexpr uint32_t kContextTokens = 2048;
+    static constexpr uint32_t kDefaultContextTokens = 2048;
     static constexpr uint32_t kBatchTokens = 512;
     // Whole-model offload. Kept as a named constant so small-memory phones can lower it later.
     static constexpr int32_t kVulkanGpuLayers = 99;
@@ -123,6 +123,10 @@ public:
     // Choices are 2, 4, 6 and 8. A change during generation is applied when the
     // current run releases the engine lock.
     void setThreads(int32_t count);
+
+    // Rebuild llama_context with a new context window. Keeps the base model mapped
+    // and forces a fresh KV cache. Throws while a generation is running.
+    void setContextTokens(int32_t tokens);
     int32_t threadCount() const;
 
     // CPU keeps n_gpu_layers at 0. Vulkan offloads kVulkanGpuLayers and is a no-op
@@ -213,6 +217,7 @@ private:
     std::unordered_map<std::string, std::list<LoraSlot>::iterator> lru_index_;
 
     int32_t n_threads_ = 0;
+    int32_t context_tokens_ = static_cast<int32_t>(kDefaultContextTokens);
     bool threads_explicit_ = false;
     bool threads_pending_ = false;
     bool cache_valid_ = false;

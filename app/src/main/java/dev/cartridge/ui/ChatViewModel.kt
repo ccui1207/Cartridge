@@ -37,6 +37,9 @@ import dev.cartridge.data.ModelLibraryStore
 import dev.cartridge.data.ModelTuning
 import dev.cartridge.data.ModelTuningStore
 import dev.cartridge.data.RestoredSession
+import dev.cartridge.data.autoContextTokens
+import dev.cartridge.data.promptBudgetChars
+import dev.cartridge.data.samplingDefaults
 import dev.cartridge.data.SessionEntity
 import dev.cartridge.data.SessionPreferences
 import dev.cartridge.data.StoredModel
@@ -364,7 +367,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     uiState.update { it.copy(status = "正在映射基座模型") }
                     openingCandidate = true
                     prepareThreads()
-                    loadNativeBase(dest.absolutePath)
+                    loadNativeBase(dest.absolutePath, hash)
                     ensureActive()
                     if (!sessions.saveBase(dest, hash)) {
                         if (previousBase != null) {
@@ -383,7 +386,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     if (ex is CancellationException) throw ex
                     val recovered = !openingCandidate || (previousBase != null && runCatching {
                         prepareThreads()
-                        loadNativeBase(previousBase.absolutePath)
+                        loadNativeBase(previousBase.absolutePath, previous.modelSha256)
                         models.projectionAt(previousMmproj)?.let { NativeEngine.loadMmproj(it.absolutePath) }
                         previous.cartridges.firstOrNull { it.manifest.id == previous.mountedId }
                             ?.let(::mountNative)
@@ -454,7 +457,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             prepareThreads()
-            loadNativeBase(restored.base.absolutePath)
+            loadNativeBase(restored.base.absolutePath, restored.sha256)
             if (saved.basePath == null) sessions.saveBase(restored.base, restored.sha256)
             val mmproj = loadSavedMmproj()
 
@@ -554,10 +557,83 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         publishTuning(restored.sha256)
     }
 
-    /** Applies the stored prompt format for the active model, or AUTO when none was saved. */
+    private data class EffectiveSampling(
+        val temperature: Float,
+        val topP: Float,
+        val topK: Int,
+        val maxTokens: Int,
+    )
+
+    private data class EffectiveTuning(
+        val contextTokens: Int,
+        val contextAuto: Boolean,
+        val sampling: EffectiveSampling,
+    )
+
+    /** Context and sampler for one model; explicit user values beat cartridge and family defaults. */
+    private fun effectiveTuning(sha256: String, path: String?): EffectiveTuning {
+        val tuning = tunings[sha256.lowercase()] ?: ModelTuning()
+        val file = path?.let(::File)
+        val header = file?.let { runCatching { GgufHeaderInspector.inspect(it) }.getOrNull() }
+        val bytes = runCatching { file?.length() ?: 0L }.getOrNull() ?: 0L
+        val defaults = samplingDefaults(
+            header?.architecture ?: uiState.value.modelProfile.architecture,
+            header?.name ?: uiState.value.modelLabel,
+        )
+        val cartridge = mountedCartridge()
+        return EffectiveTuning(
+            contextTokens = tuning.contextTokens ?: autoContextTokens(header?.contextLength, bytes),
+            contextAuto = tuning.contextTokens == null,
+            sampling = EffectiveSampling(
+                temperature = tuning.temperature
+                    ?: cartridge?.manifest?.sampling?.temperature
+                    ?: defaults.temperature,
+                topP = tuning.topP ?: cartridge?.manifest?.sampling?.topP ?: defaults.topP,
+                topK = tuning.topK ?: defaults.topK,
+                maxTokens = tuning.maxTokens ?: defaults.maxTokens,
+            ),
+        )
+    }
+
+    private fun contextTokensFor(sha256: String, path: String): Int {
+        val tuning = tunings[sha256.lowercase()] ?: ModelTuning()
+        tuning.contextTokens?.let { return it }
+        val header = runCatching { GgufHeaderInspector.inspect(File(path)) }.getOrNull()
+        val bytes = runCatching { File(path).length() }.getOrDefault(0L)
+        return autoContextTokens(header?.contextLength, bytes)
+    }
+
+    private fun mountedCartridge(): InstalledCartridge? {
+        val state = uiState.value
+        return state.cartridges.firstOrNull { it.manifest.id == state.mountedId }
+    }
+
+    private fun effectiveSampling(sha256: String, cartridge: InstalledCartridge?): EffectiveSampling {
+        val tuning = tunings[sha256.lowercase()] ?: ModelTuning()
+        val defaults = samplingDefaults(uiState.value.modelProfile.architecture, uiState.value.modelLabel)
+        return EffectiveSampling(
+            temperature = tuning.temperature ?: cartridge?.manifest?.sampling?.temperature ?: defaults.temperature,
+            topP = tuning.topP ?: cartridge?.manifest?.sampling?.topP ?: defaults.topP,
+            topK = tuning.topK ?: defaults.topK,
+            maxTokens = tuning.maxTokens ?: defaults.maxTokens,
+        )
+    }
+
+    /** Publishes the template and the effective context/sampler for the active model. */
     private fun publishTuning(sha256: String) {
-        val template = PromptTemplate.fromId(tunings[sha256.lowercase()]?.template)
-        uiState.update { it.copy(promptTemplate = template) }
+        val tuning = tunings[sha256.lowercase()] ?: ModelTuning()
+        val effective = effectiveTuning(sha256, activeBase?.absolutePath)
+        uiState.update {
+            it.copy(
+                promptTemplate = PromptTemplate.fromId(tuning.template),
+                contextTokens = effective.contextTokens,
+                contextAuto = effective.contextAuto,
+                temperature = effective.sampling.temperature,
+                topP = effective.sampling.topP,
+                topK = effective.sampling.topK,
+                maxTokens = effective.sampling.maxTokens,
+            )
+        }
     }
 
     fun setPromptTemplate(template: PromptTemplate) {
@@ -568,6 +644,60 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         tuningStore.write(tunings)
         uiState.update { it.copy(promptTemplate = template) }
+    }
+
+    fun setContextTokens(tokens: Int?) {
+        val state = uiState.value
+        val sha = state.modelSha256
+        if (sha.isBlank() || state.generating) return
+        tunings = updateTuning(tunings, sha) { it.copy(contextTokens = tokens) }
+        tuningStore.write(tunings)
+        publishTuning(sha)
+        val path = activeBase?.absolutePath ?: return
+        val effective = contextTokensFor(sha, path)
+        viewModelScope.launch(Dispatchers.IO) {
+            gate.withLock {
+                runCatching { NativeEngine.setContextTokens(effective) }
+                    .onFailure { error ->
+                        if (error is CancellationException) throw error
+                        uiState.update { it.copy(error = error.message ?: "上下文设置失败") }
+                    }
+            }
+        }
+    }
+
+    private fun updateSampling(transform: (ModelTuning) -> ModelTuning) {
+        val sha = uiState.value.modelSha256
+        if (sha.isBlank()) return
+        tunings = updateTuning(tunings, sha, transform)
+        tuningStore.write(tunings)
+        publishTuning(sha)
+    }
+
+    fun setTemperature(value: Float) = updateSampling { it.copy(temperature = value.coerceIn(0f, 2f)) }
+
+    fun setTopP(value: Float) = updateSampling { it.copy(topP = value.coerceIn(0.05f, 1f)) }
+
+    fun setTopK(value: Int) = updateSampling { it.copy(topK = value.coerceIn(0, 200)) }
+
+    fun setMaxTokens(value: Int) = updateSampling { it.copy(maxTokens = value.coerceIn(64, 2048)) }
+
+    /** Clears context and sampler overrides for the active model, keeping the template. */
+    fun resetTuning() {
+        val state = uiState.value
+        val sha = state.modelSha256
+        if (sha.isBlank()) return
+        tunings = updateTuning(tunings, sha) { ModelTuning(template = it.template) }
+        tuningStore.write(tunings)
+        publishTuning(sha)
+        if (state.generating) return
+        val path = activeBase?.absolutePath ?: return
+        val effective = contextTokensFor(sha, path)
+        viewModelScope.launch(Dispatchers.IO) {
+            gate.withLock {
+                runCatching { NativeEngine.setContextTokens(effective) }
+            }
+        }
     }
 
     fun importCartridge(uri: Uri) {
@@ -888,7 +1018,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val previousMmproj = sessions.readMmproj()
         try {
             prepareThreads()
-            loadNativeBase(file.absolutePath)
+            loadNativeBase(file.absolutePath, hash)
             if (!sessions.saveBase(file, hash)) {
                 throw IllegalStateException("无法保存基座设置")
             }
@@ -1341,7 +1471,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val plan = planPrompt(
                         history.map { ContextMessage(it.role, it.text, it.imagePath) },
                         systemPrompt,
-                        maxChars = 1800,
+                        maxChars = promptBudgetChars(uiState.value.contextTokens, uiState.value.maxTokens),
                         maxRounds = 3,
                     )
                     val digest = if (search) {
@@ -1389,15 +1519,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         if (safe.isNotEmpty() && !token(safe)) return false
                         return !stopFilter.stopped
                     }
-                    val temperature = cartridge?.manifest?.sampling?.temperature ?: 0.8f
-                    val topP = cartridge?.manifest?.sampling?.topP ?: 0.9f
+                    val tuned = effectiveSampling(uiState.value.modelSha256, cartridge)
                     if (!alive()) return@withLock
                     if (plan.imagePath != null) {
                         NativeEngine.generateStreamWithImage(
                             prompt,
-                            temperature,
-                            topP,
-                            512,
+                            tuned.temperature,
+                            tuned.topP,
+                            tuned.topK,
+                            tuned.maxTokens,
                             sessionId,
                             plan.system,
                             plan.imagePath,
@@ -1410,7 +1540,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             },
                         )
                     } else {
-                        NativeEngine.generateStream(prompt, temperature, topP, 512, sessionId, plan.system) { piece ->
+                        NativeEngine.generateStream(prompt, tuned.temperature, tuned.topP, tuned.topK, tuned.maxTokens, sessionId, plan.system) { piece ->
                             tokenWithStops(piece)
                         }
                     }
@@ -1517,7 +1647,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             gate.withLock {
                 try {
                     prepareThreads()
-                    loadNativeBase(base.absolutePath)
+                    loadNativeBase(base.absolutePath, state.modelSha256)
                     val mmproj = loadSavedMmproj()
                     val mounted = cartridges.firstOrNull { it.manifest.id == mountedId }
                     val elapsed = mounted?.let { runCatching { mountNative(it) }.getOrNull() }
@@ -1547,9 +1677,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun loadNativeBase(path: String) {
+    private fun loadNativeBase(path: String, sha256: String = "") {
         val backend = uiState.value.backend
         NativeEngine.setInferenceBackend(backend.nativeId)
+        val sha = sha256.ifBlank { uiState.value.modelSha256 }
+        runCatching { NativeEngine.setContextTokens(contextTokensFor(sha, path)) }
         if (backend == InferenceBackend.VULKAN) {
             sessions.markVulkanPending()
         }
@@ -1802,6 +1934,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         rememberCartridge(cartridge?.manifest?.id)
+        val sha = uiState.value.modelSha256
+        if (sha.isNotBlank()) publishTuning(sha)
     }
 
     /**

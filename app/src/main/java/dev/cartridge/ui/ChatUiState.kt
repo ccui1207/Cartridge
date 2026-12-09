@@ -99,6 +99,13 @@ data class ChatUiState(
     val capabilityPrompt: String = "",
     /** Manual prompt format for the active model; AUTO uses the model template then a guess. */
     val promptTemplate: PromptTemplate = PromptTemplate.AUTO,
+    /** Effective llama_context window for the active model. */
+    val contextTokens: Int = 2048,
+    val contextAuto: Boolean = true,
+    val temperature: Float = 0.8f,
+    val topP: Float = 0.9f,
+    val topK: Int = 40,
+    val maxTokens: Int = 512,
     val mirrorPreference: MirrorPreference = MirrorPreference.AUTO,
     val capabilityPlans: Map<String, DependencyPlan> = emptyMap(),
     val capabilityInstall: CapabilityInstallProgress? = null,

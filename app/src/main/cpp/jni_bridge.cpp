@@ -192,6 +192,7 @@ Java_dev_cartridge_engine_NativeEngine_generateStream(
     jstring prompt,
     jfloat temperature,
     jfloat top_p,
+    jint top_k,
     jint max_tokens,
     jlong session_id,
     jstring system_prompt,
@@ -210,7 +211,7 @@ Java_dev_cartridge_engine_NativeEngine_generateStream(
         SamplingParams sampling;
         sampling.temperature = temperature;
         sampling.top_p = top_p;
-        sampling.top_k = 40;
+        sampling.top_k = static_cast<int32_t>(top_k);
         sampling.max_tokens = static_cast<int32_t>(max_tokens);
         const std::string text = fromJstring(env, prompt);
         const std::string system = fromJstring(env, system_prompt);
@@ -270,6 +271,7 @@ Java_dev_cartridge_engine_NativeEngine_generateStreamWithImage(
     jstring prompt,
     jfloat temperature,
     jfloat top_p,
+    jint top_k,
     jint max_tokens,
     jlong session_id,
     jstring system_prompt,
@@ -290,7 +292,7 @@ Java_dev_cartridge_engine_NativeEngine_generateStreamWithImage(
         SamplingParams sampling;
         sampling.temperature = temperature;
         sampling.top_p = top_p;
-        sampling.top_k = 40;
+        sampling.top_k = static_cast<int32_t>(top_k);
         sampling.max_tokens = static_cast<int32_t>(max_tokens);
         const std::string text = fromJstring(env, prompt);
         const std::string system = fromJstring(env, system_prompt);
@@ -367,6 +369,16 @@ Java_dev_cartridge_engine_NativeEngine_setThreads(JNIEnv* env, jclass, jint coun
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_cartridge_engine_NativeEngine_threadCount(JNIEnv*, jclass) {
     return static_cast<jint>(LlamaEngine::instance().threadCount());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_setContextTokens(JNIEnv* env, jclass, jint tokens) {
+    try {
+        LlamaEngine::instance().setContextTokens(static_cast<int32_t>(tokens));
+    } catch (const std::exception& ex) {
+        logError("setContextTokens", ex);
+        throwJava(env, ex.what());
+    }
 }
 
 extern "C" JNIEXPORT jlong JNICALL

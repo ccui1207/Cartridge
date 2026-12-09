@@ -41,6 +41,7 @@ object NativeEngine {
         prompt: String,
         temperature: Float,
         topP: Float,
+        topK: Int,
         maxTokens: Int,
         sessionId: Long,
         systemPrompt: String,
@@ -70,6 +71,7 @@ object NativeEngine {
         prompt: String,
         temperature: Float,
         topP: Float,
+        topK: Int,
         maxTokens: Int,
         sessionId: Long,
         systemPrompt: String,
@@ -98,6 +100,10 @@ object NativeEngine {
     /** Rebuilds the context when a base model is loaded. The mmap stays in place. */
     @JvmStatic
     external fun setThreads(count: Int)
+
+    /** Rebuilds llama_context with a new window. Only call while idle. */
+    @JvmStatic
+    external fun setContextTokens(tokens: Int)
 
     @JvmStatic
     external fun threadCount(): Int

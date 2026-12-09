@@ -23,6 +23,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.cartridge.ui.ChatScreen
 import dev.cartridge.ui.ChatViewModel
+import dev.cartridge.ui.settings.ModelTuningActions
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,7 +133,15 @@ class MainActivity : ComponentActivity() {
                 onSaveSearch = viewModel::saveSearch,
                 onSelectThreads = viewModel::setThreads,
                 onSelectBackend = viewModel::setBackend,
-                onSelectTemplate = viewModel::setPromptTemplate,
+                tuning = ModelTuningActions(
+                    onTemplate = viewModel::setPromptTemplate,
+                    onContext = viewModel::setContextTokens,
+                    onTemperature = viewModel::setTemperature,
+                    onTopP = viewModel::setTopP,
+                    onTopK = viewModel::setTopK,
+                    onMaxTokens = viewModel::setMaxTokens,
+                    onReset = viewModel::resetTuning,
+                ),
                 onProbeVulkan = viewModel::probeVulkanDevice,
                 onDownloadCatalog = { requestDownload("catalog:$it") },
                 onCancelCatalog = viewModel::cancelCatalog,

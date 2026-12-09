@@ -7,6 +7,7 @@ import dev.cartridge.data.modality.DetectedModelProfile
 import dev.cartridge.data.modality.ModelModality
 import dev.cartridge.data.voice.UnboundRealtimeVoiceController
 import dev.cartridge.engine.InferenceBackend
+import dev.cartridge.ui.settings.ModelTuningActions
 
 @Preview(name = "Empty Light", showBackground = true, widthDp = 390, heightDp = 760)
 @Preview(name = "Empty Dark", showBackground = true, widthDp = 390, heightDp = 760, uiMode = Configuration.UI_MODE_NIGHT_YES)
@@ -104,7 +105,15 @@ private fun PreviewHost(state: ChatUiState) {
         onSaveSearch = { _, _, _ -> },
         onSelectThreads = {},
         onSelectBackend = {},
-        onSelectTemplate = {},
+        tuning = ModelTuningActions(
+            onTemplate = {},
+            onContext = {},
+            onTemperature = {},
+            onTopP = {},
+            onTopK = {},
+            onMaxTokens = {},
+            onReset = {},
+        ),
         onProbeVulkan = {},
         onDownloadCatalog = {},
         onCancelCatalog = {},

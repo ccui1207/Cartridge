@@ -1078,7 +1078,7 @@ void LlamaEngine::createContextLocked(int32_t threads) {
     }
     try {
         llama_context_params context_params = llama_context_default_params();
-        context_params.n_ctx = kContextTokens;
+        context_params.n_ctx = static_cast<uint32_t>(context_tokens_);
         context_params.n_batch = kBatchTokens;
         context_params.n_ubatch = kBatchTokens;
         context_params.n_threads = threads;
@@ -1138,6 +1138,23 @@ void LlamaEngine::setThreads(int32_t count) {
         threads_pending_ = true;
         return;
     }
+    rebuildContextLocked(threads);
+}
+
+void LlamaEngine::setContextTokens(int32_t tokens) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const int32_t clamped = tokens < 256 ? 256 : (tokens > 32768 ? 32768 : tokens);
+    if (clamped == context_tokens_) {
+        return;
+    }
+    if (generating_) {
+        throw std::runtime_error("cannot change the context size during generation");
+    }
+    context_tokens_ = clamped;
+    if (!model_ || !ctx_) {
+        return;
+    }
+    const int32_t threads = n_threads_ > 0 ? n_threads_ : autoThreadCount();
     rebuildContextLocked(threads);
 }
 
