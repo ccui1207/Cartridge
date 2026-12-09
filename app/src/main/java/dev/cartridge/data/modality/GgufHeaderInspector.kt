@@ -72,8 +72,8 @@ internal object GgufHeaderInspector {
         val magic = cursor.u32() ?: return GgufHeader(false)
         if (magic != MAGIC) return GgufHeader(false)
         val version = cursor.u32() ?: return GgufHeader(false)
-        // Only the current layout is parsed; the caller reports older versions explicitly.
-        if (version != 3) return GgufHeader(valid = false, version = version)
+        // llama.cpp supports v2 and v3; v1 was dropped and v4+ does not exist yet.
+        if (version != 2 && version != 3) return GgufHeader(valid = false, version = version)
         if (cursor.u64() == null) return GgufHeader(false)
         val kvCount = cursor.u64() ?: return GgufHeader(false)
         if (kvCount < 0L) return GgufHeader(false)

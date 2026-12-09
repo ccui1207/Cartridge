@@ -43,11 +43,19 @@ class ModelImportReportTest {
     }
 
     @Test
-    fun olderGgufVersionsAreBlockedForNow() {
+    fun olderGgufVersionsImportWithAWarning() {
         val report = buildImportReport("old.gguf", 1_000L, header(version = 2))
 
-        assertFalse(report.canImport)
-        assertTrue(report.blocker!!.contains("v2"))
+        assertTrue(report.canImport)
+        assertTrue(report.warnings.any { it.contains("v2") })
+    }
+
+    @Test
+    fun unsupportedGgufVersionsAreBlocked() {
+        assertFalse(buildImportReport("v1.gguf", 1_000L, header(version = 1)).canImport)
+        assertFalse(buildImportReport("v4.gguf", 1_000L, header(version = 4)).canImport)
+        assertTrue(buildImportReport("v1.gguf", 1_000L, header(version = 1)).blocker!!.contains("v1"))
+        assertTrue(buildImportReport("v4.gguf", 1_000L, header(version = 4)).blocker!!.contains("v4"))
     }
 
     @Test

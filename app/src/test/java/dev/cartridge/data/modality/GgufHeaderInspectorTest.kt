@@ -40,6 +40,36 @@ class GgufHeaderInspectorTest {
     }
 
     @Test
+    fun readsContextTemplateSplitAndFileType() {
+        val bytes = gguf(
+            string("general.architecture", "qwen2"),
+            uint32("qwen2.context_length", 32768),
+            string("tokenizer.chat_template", "{% for message in messages %}"),
+            uint32("split.count", 4),
+            uint32("general.file_type", 15),
+        )
+        val header = GgufHeaderInspector.inspect(bytes)
+        assertTrue(header.valid)
+        assertEquals(32768, header.contextLength)
+        assertTrue(header.hasChatTemplate)
+        assertEquals(4, header.splitCount)
+        assertEquals(15, header.fileType)
+    }
+
+    @Test
+    fun acceptsGgufV2AndRejectsV1OrNewerVersions() {
+        assertTrue(GgufHeaderInspector.inspect(gguf(2, string("general.architecture", "llama"))).valid)
+
+        val v1 = GgufHeaderInspector.inspect(gguf(1, string("general.architecture", "llama")))
+        assertFalse(v1.valid)
+        assertEquals(1, v1.version)
+
+        val v4 = GgufHeaderInspector.inspect(gguf(4, string("general.architecture", "llama")))
+        assertFalse(v4.valid)
+        assertEquals(4, v4.version)
+    }
+
+    @Test
     fun rejectsAForeignMagicAndATruncatedHeader() {
         assertFalse(GgufHeaderInspector.inspect("not-a-gguf".toByteArray()).valid)
         assertFalse(GgufHeaderInspector.inspect(byteArrayOf(0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0)).valid)
@@ -75,10 +105,20 @@ class GgufHeaderInspectorTest {
         return out.toByteArray()
     }
 
-    private fun gguf(vararg entries: ByteArray): ByteArray {
+    private fun uint32(key: String, value: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        writeString(out, key)
+        writeU32(out, 4)
+        writeU32(out, value)
+        return out.toByteArray()
+    }
+
+    private fun gguf(vararg entries: ByteArray): ByteArray = gguf(3, *entries)
+
+    private fun gguf(version: Int, vararg entries: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
         writeU32(out, 0x46554747)
-        writeU32(out, 3)
+        writeU32(out, version)
         writeU64(out, 0)
         writeU64(out, entries.size.toLong())
         entries.forEach { out.write(it) }

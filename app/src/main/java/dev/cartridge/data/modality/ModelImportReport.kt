@@ -35,13 +35,17 @@ internal fun buildImportReport(
         if (sizeBytes >= LARGE_MODEL_BYTES) {
             add("模型较大（${formatBytes(sizeBytes)}），加载和推理会明显变慢")
         }
+        if (valid && header.version == 2) {
+            add("GGUF v2 是旧格式，可以尝试导入；加载失败时请转换为 v3")
+        }
         if (valid && (header.hasVisionEncoder == true || header.hasAudioEncoder == true)) {
             add("这是多模态模型，还需要配套的 mmproj 才能使用视觉/音频")
         }
     }
     val blocker = when {
         header == null || (!valid && header.version == 0) -> "不是有效的 GGUF 文件"
-        header.version != 3 -> "GGUF v${header.version} 暂不支持，请转换为 v3"
+        header.version == 1 -> "GGUF v1 已不被 llama.cpp 支持，请转换为 v3"
+        header.version > 3 -> "GGUF v${header.version} 比当前引擎新，请转换为 v3"
         splitName || splitHeader -> "分片 GGUF 暂不支持"
         header.architecture.isNullOrBlank() -> "无法读取模型架构"
         else -> null
