@@ -1,5 +1,6 @@
 package dev.cartridge.data.catalog
 
+import dev.cartridge.localized
 import dev.cartridge.data.modality.ModelModality
 
 enum class MirrorSource {
@@ -75,7 +76,7 @@ data class DependencyPlan(
 )
 
 internal fun mirrorLabel(source: MirrorSource): String = when (source) {
-    MirrorSource.MODELSCOPE -> "魔搭"
+    MirrorSource.MODELSCOPE -> localized("魔搭", "ModelScope")
     MirrorSource.HUGGINGFACE -> "Hugging Face"
 }
 

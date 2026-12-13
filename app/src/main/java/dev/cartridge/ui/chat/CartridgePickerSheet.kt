@@ -29,13 +29,15 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.cartridge.R
 import dev.cartridge.cartridge.InstalledCartridge
+import dev.cartridge.cartridge.BundledCartridges
 import dev.cartridge.cartridge.displayName
 import dev.cartridge.ui.theme.CardShape
 import dev.cartridge.ui.theme.Hairline
@@ -55,8 +57,10 @@ internal fun CartridgePickerSheet(
     onDelete: (String) -> Unit,
     onImport: () -> Unit,
     onRename: (String) -> Unit,
+    modelSha: String = "",
 ) {
     val colors = cartridgeColors()
+    val bundled = BundledCartridges.available(modelSha, cartridges.map { it.manifest.id })
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -80,7 +84,7 @@ internal fun CartridgePickerSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "卡带",
+                    stringResource(R.string.ui_cartridges),
                     modifier = Modifier.weight(1f),
                     color = colors.ink,
                     fontSize = 17.sp,
@@ -90,15 +94,27 @@ internal fun CartridgePickerSheet(
                     Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭", tint = colors.muted, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.ui_close), tint = colors.muted, modifier = Modifier.size(18.dp))
                 }
             }
             LazyColumn(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item {
-                    PickerAction("切回纯基座", enabled = mountedId != null && !busy, onClick = onEject)
+                if (mountedId != null) {
+                    item { PickerAction(stringResource(R.string.ui_eject), enabled = !busy, onClick = onEject) }
+                }
+                if (bundled.isNotEmpty()) {
+                    item {
+                        Text(stringResource(R.string.bundled_note), color = colors.muted, fontSize = 13.sp)
+                    }
+                    items(bundled, key = { it }) { id ->
+                        PickerAction(
+                            stringResource(if (id == "issue-triage") R.string.bundled_issue else R.string.bundled_sentiment),
+                            enabled = !busy,
+                            onClick = { onMount(id) },
+                        )
+                    }
                 }
                 items(cartridges, key = { it.manifest.id }) { cartridge ->
                     val id = cartridge.manifest.id
@@ -118,21 +134,18 @@ internal fun CartridgePickerSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            if (mounted) "已挂载" else "点击热切",
-                            color = colors.muted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                        )
+                        if (mounted) {
+                            Text(stringResource(R.string.ui_active), color = colors.muted, fontSize = 12.sp)
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Text(
-                                "重命名",
+                                stringResource(R.string.ui_rename),
                                 modifier = Modifier.clickable(enabled = !busy) { onRename(id) }.padding(vertical = 8.dp),
                                 color = colors.muted,
                                 fontSize = 13.sp,
                             )
                             Text(
-                                "删除",
+                                stringResource(R.string.ui_delete),
                                 modifier = Modifier.clickable(enabled = !busy) { onDelete(id) }.padding(vertical = 8.dp),
                                 color = colors.danger,
                                 fontSize = 13.sp,
@@ -144,7 +157,7 @@ internal fun CartridgePickerSheet(
                     Box(Modifier.fillMaxWidth().height(Hairline).background(colors.hairline))
                 }
                 item {
-                    PickerAction("+ 导入本地 .cartridge", enabled = !busy, onClick = onImport)
+                    PickerAction(stringResource(R.string.ui_import_cartridge), enabled = !busy, onClick = onImport)
                 }
             }
         }

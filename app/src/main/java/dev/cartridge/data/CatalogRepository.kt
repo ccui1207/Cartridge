@@ -1,5 +1,6 @@
 package dev.cartridge.data
 
+import dev.cartridge.localized
 import java.io.File
 import java.util.Locale
 import kotlinx.serialization.json.Json
@@ -49,12 +50,12 @@ internal fun parseCatalog(text: String): ResourceCatalog {
     val root = try {
         Json.parseToJsonElement(text).jsonObject
     } catch (_: Exception) {
-        throw IllegalArgumentException("推荐目录不是合法 JSON")
+        throw IllegalArgumentException(localized("推荐目录不是合法 JSON", "Invalid catalog JSON"))
     }
     val models = root.array("models").map { parseEntry(it, cartridge = false) }
     val cartridges = root.array("cartridges").map { parseEntry(it, cartridge = true) }
     val ids = (models + cartridges).map { it.id }
-    if (ids.size != ids.distinct().size) throw IllegalArgumentException("推荐目录 id 重复")
+    if (ids.size != ids.distinct().size) throw IllegalArgumentException(localized("推荐目录 id 重复", "Duplicate catalog ID"))
     return ResourceCatalog(models, cartridges)
 }
 
@@ -76,17 +77,17 @@ internal fun formatBytes(bytes: Long): String {
 
 internal fun formatMemory(memoryMb: Int): String {
     if (memoryMb <= 0) return ""
-    if (memoryMb >= 1024) return String.format(Locale.US, "约 %.1f GB", memoryMb / 1024.0)
-    return "约 $memoryMb MB"
+    if (memoryMb >= 1024) return String.format(Locale.US, localized("约 %.1f GB", "~%.1f GB"), memoryMb / 1024.0)
+    return localized("约 $memoryMb MB", "~$memoryMb MB")
 }
 
 /** Badge shown when this entry belongs to the model that is already loaded. */
 internal fun catalogBadge(entry: CatalogEntry, loadedSha256: String): String? {
     if (loadedSha256.isBlank()) return null
     return when (entry.kind) {
-        CatalogKind.BASE -> if (entry.sha256.equals(loadedSha256, ignoreCase = true)) "当前基座" else null
+        CatalogKind.BASE -> if (entry.sha256.equals(loadedSha256, ignoreCase = true)) localized("当前基座", "Current base") else null
         CatalogKind.MMPROJ, CatalogKind.CARTRIDGE ->
-            if (entry.baseSha256.equals(loadedSha256, ignoreCase = true)) "与当前基座匹配" else null
+            if (entry.baseSha256.equals(loadedSha256, ignoreCase = true)) localized("与当前基座匹配", "Compatible with current base") else null
     }
 }
 
@@ -98,22 +99,22 @@ private fun parseEntry(element: JsonObject, cartridge: Boolean): CatalogEntry {
         when (element.required("kind")) {
             "base" -> CatalogKind.BASE
             "mmproj" -> CatalogKind.MMPROJ
-            else -> throw IllegalArgumentException("未知资源类型")
+            else -> throw IllegalArgumentException(localized("未知资源类型", "Unknown asset type"))
         }
     }
     val sha = element.required("sha256").lowercase()
-    if (!sha.matches(SHA256)) throw IllegalArgumentException("sha256 必须是 64 位十六进制")
+    if (!sha.matches(SHA256)) throw IllegalArgumentException(localized("sha256 必须是 64 位十六进制", "Expected 64 hexadecimal digits in sha256"))
     val url = element.required("url")
-    if (!url.startsWith("https://")) throw IllegalArgumentException("下载地址必须是 https")
+    if (!url.startsWith("https://")) throw IllegalArgumentException(localized("下载地址必须是 https", "An HTTPS link is required"))
     val fileName = element.required("file_name")
-    if (!fileName.matches(FILE_NAME)) throw IllegalArgumentException("文件名不合法")
+    if (!fileName.matches(FILE_NAME)) throw IllegalArgumentException(localized("文件名不合法", "Invalid filename"))
     val bytes = element.long("bytes")
-    if (bytes < 0L) throw IllegalArgumentException("文件大小不合法")
+    if (bytes < 0L) throw IllegalArgumentException(localized("文件大小不合法", "Invalid file size"))
     val baseSha = when (kind) {
         CatalogKind.BASE -> sha
         CatalogKind.MMPROJ, CatalogKind.CARTRIDGE -> {
             val value = element.required("base_sha256").lowercase()
-            if (!value.matches(SHA256)) throw IllegalArgumentException("base_sha256 必须是 64 位十六进制")
+            if (!value.matches(SHA256)) throw IllegalArgumentException(localized("base_sha256 必须是 64 位十六进制", "Expected 64 hexadecimal digits in base_sha256"))
             value
         }
     }
@@ -135,17 +136,17 @@ private fun parseEntry(element: JsonObject, cartridge: Boolean): CatalogEntry {
 
 private fun requireCatalogId(id: String) {
     if (!id.matches(Regex("[A-Za-z0-9._-]{1,64}"))) {
-        throw IllegalArgumentException("id 不合法")
+        throw IllegalArgumentException(localized("id 不合法", "Invalid ID"))
     }
 }
 
 private fun JsonObject.array(name: String): List<JsonObject> {
-    val value = this[name] as? JsonArray ?: throw IllegalArgumentException("目录缺少 $name")
+    val value = this[name] as? JsonArray ?: throw IllegalArgumentException(localized("目录缺少 $name", "Missing $name in catalog"))
     return value.map { it.jsonObject }
 }
 
 private fun JsonObject.required(name: String): String =
-    optional(name) ?: throw IllegalArgumentException("目录缺少 $name")
+    optional(name) ?: throw IllegalArgumentException(localized("目录缺少 $name", "Missing $name in catalog"))
 
 private fun JsonObject.optional(name: String): String? {
     val value = this[name] ?: return null
@@ -154,12 +155,12 @@ private fun JsonObject.optional(name: String): String? {
 
 private fun JsonObject.long(name: String): Long {
     val primitive = this[name] as? JsonPrimitive ?: return 0L
-    return primitive.content.toLongOrNull() ?: throw IllegalArgumentException("$name 不是整数")
+    return primitive.content.toLongOrNull() ?: throw IllegalArgumentException(localized("$name 不是整数", "Expected an integer for $name"))
 }
 
 private fun JsonObject.int(name: String): Int {
     val primitive = this[name] as? JsonPrimitive ?: return 0
-    return primitive.content.toIntOrNull() ?: throw IllegalArgumentException("$name 不是整数")
+    return primitive.content.toIntOrNull() ?: throw IllegalArgumentException(localized("$name 不是整数", "Expected an integer for $name"))
 }
 
 private val SHA256 = Regex("[a-f0-9]{64}")

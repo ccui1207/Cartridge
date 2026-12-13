@@ -1,7 +1,8 @@
 package dev.cartridge.ui.trial
 
+import androidx.annotation.StringRes
+import dev.cartridge.R
 import dev.cartridge.data.catalog.CapabilityCatalog
-import dev.cartridge.data.formatBytes
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -9,12 +10,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-internal data class TrialField(val key: String, val label: String)
+internal data class TrialField(val key: String, @StringRes val label: Int)
 
 internal data class TrialTask(
     val id: String,
-    val title: String,
-    val example: String,
+    @StringRes val title: Int,
     val fields: List<TrialField>,
 )
 
@@ -24,24 +24,22 @@ internal object TrialTasks {
     val tasks: List<TrialTask> = listOf(
         TrialTask(
             id = "inspection",
-            title = "巡检记录",
-            example = "帮我做个巡检记录：站点 A 的消防栓压力偏低，需要复检。",
+            title = R.string.ui_inspection,
             fields = listOf(
-                TrialField("site", "站点"),
-                TrialField("item", "项目"),
-                TrialField("result", "结果"),
-                TrialField("note", "备注"),
+                TrialField("site", R.string.ui_site),
+                TrialField("item", R.string.ui_item),
+                TrialField("result", R.string.ui_result),
+                TrialField("note", R.string.ui_note),
             ),
         ),
         TrialTask(
             id = "handover",
-            title = "交接清单",
-            example = "帮我整理成交接清单：夜班还有两张未关闭的告警，负责人是李工，风险是明早高峰前未处理。",
+            title = R.string.ui_handover,
             fields = listOf(
-                TrialField("shift", "班次"),
-                TrialField("pending", "未完成"),
-                TrialField("owner", "负责人"),
-                TrialField("risk", "风险"),
+                TrialField("shift", R.string.ui_shift),
+                TrialField("pending", R.string.ui_pending),
+                TrialField("owner", R.string.ui_owner),
+                TrialField("risk", R.string.ui_risk),
             ),
         ),
     )
@@ -51,20 +49,11 @@ internal object TrialTasks {
     fun baseSha256(): String = CapabilityCatalog.artifact("qwen25-3b-q4km")?.sha256.orEmpty()
 
     fun baseBytes(): Long = CapabilityCatalog.artifact("qwen25-3b-q4km")?.sizeBytes ?: 0L
-
-    fun downloadLabel(alreadyInstalled: Boolean): String =
-        if (alreadyInstalled) "打开 Qwen2.5-3B" else "下载 Qwen2.5-3B · ${formatBytes(baseBytes())}"
 }
 
 internal fun showsTrialTasks(modelReady: Boolean, modelSha256: String): Boolean {
     val expected = TrialTasks.baseSha256()
     return modelReady && expected.isNotBlank() && modelSha256.equals(expected, ignoreCase = true)
-}
-
-internal fun trialFailureHint(raw: String): String {
-    val guide = "可以点示例填入后再试一次。"
-    val message = raw.trim().ifBlank { "没有生成结果" }
-    return if (message.contains("再试")) message else "$message。$guide"
 }
 
 internal fun trialJsonObject(text: String): JsonObject? {
@@ -84,7 +73,7 @@ internal fun trialTaskFor(text: String, taskId: String?): TrialTask? {
     }
 }
 
-internal fun readableTrialFields(task: TrialTask, text: String): List<Pair<String, String>>? {
+internal fun readableTrialFields(task: TrialTask, text: String): List<Pair<Int, String>>? {
     val obj = trialJsonObject(text) ?: return null
     return task.fields.map { field ->
         field.label to jsonFieldText(obj[field.key]).ifBlank { "—" }

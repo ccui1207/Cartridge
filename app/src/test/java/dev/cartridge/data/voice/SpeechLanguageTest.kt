@@ -1,11 +1,30 @@
 package dev.cartridge.data.voice
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class SpeechLanguageTest {
+    @get:Rule val language = dev.cartridge.ChineseLocaleRule()
+
+    @Test
+    fun englishInterfaceNamesTheRequestedRecognitionLanguage() {
+        Locale.setDefault(Locale.US)
+        assertEquals("Chinese", languageLabel("zh-Hans-CN"))
+        assertEquals("English", languageLabel("en-US"))
+        val guidance = languagePackGuidance(
+            language = "zh-CN",
+            error = android.speech.SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+            networkAvailable = false,
+        )
+        assertEquals("Download the speech pack for Chinese to use recognition offline.", guidance?.message)
+        assertTrue(guidance!!.actions.contains(VoiceAction.DOWNLOAD_LANGUAGE_PACK))
+        assertEquals("Speech recognition failed (999). Try again.", recognitionError(SpeechSource.SYSTEM, 999).message)
+    }
+
     @Test
     fun unsupportedChineseAsksForEnglishInsteadOfADoomedNetworkAttempt() {
         val guidance = languagePackGuidance(

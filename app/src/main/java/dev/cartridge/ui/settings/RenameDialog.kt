@@ -1,5 +1,7 @@
 package dev.cartridge.ui.settings
 
+import androidx.compose.ui.res.stringResource
+import dev.cartridge.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +44,7 @@ internal fun RenameDialog(
         titleContentColor = colors.ink,
         textContentColor = colors.ink,
         tonalElevation = 0.dp,
-        title = { Text("重命名", fontWeight = FontWeight.SemiBold, fontSize = 16.sp) },
+        title = { Text(stringResource(R.string.hub_rename), fontWeight = FontWeight.SemiBold, fontSize = 16.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(target.manifest.name, color = colors.muted, fontSize = 12.sp)
@@ -68,10 +70,10 @@ internal fun RenameDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onRename(target.manifest.id, text) }) { Text("保存") }
+            TextButton(onClick = { onRename(target.manifest.id, text) }) { Text(stringResource(R.string.hub_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消", color = colors.muted) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.hub_cancel), color = colors.muted) }
         },
     )
 }

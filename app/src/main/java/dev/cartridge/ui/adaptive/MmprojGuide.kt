@@ -9,9 +9,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.cartridge.R
 import dev.cartridge.ui.settings.CompactAction
 import dev.cartridge.ui.theme.Hairline
 import dev.cartridge.ui.theme.cartridgeColors
@@ -35,15 +37,15 @@ internal fun MmprojGuide(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "已识别为多模态模型，需绑定视觉投影 mmproj 以启用识图",
+            stringResource(R.string.ui_projection_hint),
             modifier = Modifier.weight(1f),
             color = colors.muted,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
         )
         if (offerDownload) {
-            CompactAction("下载", enabled = true, inverse = true, onClick = onDownload)
+            CompactAction(stringResource(R.string.ui_download), enabled = true, inverse = true, onClick = onDownload)
         }
-        CompactAction("绑定", enabled = true, onClick = onBind)
+        CompactAction(stringResource(R.string.ui_attach), enabled = true, onClick = onBind)
     }
 }

@@ -9,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteRepoResolverTest {
+    @get:org.junit.Rule val language = dev.cartridge.ChineseLocaleRule()
+
     @Test
     fun huggingFaceModelInfoParsesGgufSizesLfsHashesAndQuantizations() = runTest {
         val api = "https://huggingface.co/api/models/acme/Vision-GGUF?blobs=true"

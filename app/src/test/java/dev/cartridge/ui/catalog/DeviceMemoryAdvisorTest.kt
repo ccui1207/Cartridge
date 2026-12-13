@@ -6,6 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceMemoryAdvisorTest {
+    @get:org.junit.Rule val language = dev.cartridge.ChineseLocaleRule()
+
     @Test
     fun gigabyteBoundariesForTextOnlyAndBasePlusMmproj() {
         intArrayOf(8, 12, 16).forEach { gigabytes ->

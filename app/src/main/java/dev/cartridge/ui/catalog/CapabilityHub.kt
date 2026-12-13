@@ -1,5 +1,7 @@
 package dev.cartridge.ui.catalog
 
+import androidx.compose.ui.res.stringResource
+import dev.cartridge.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,7 +96,7 @@ internal fun CapabilityHub(
                         color = cartridgeColors().ink,
                         fontSize = 14.sp,
                     )
-                    CompactAction("加载", enabled = enabled, onClick = { onActivate(model.id) })
+                    CompactAction(stringResource(R.string.hub_load), enabled = enabled, onClick = { onActivate(model.id) })
                 }
             }
         }
@@ -152,7 +154,7 @@ private fun LibrarySection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "已加载模型",
+                stringResource(R.string.hub_library),
                 modifier = Modifier.weight(1f),
                 color = colors.ink,
                 fontSize = 14.sp,
@@ -179,7 +181,7 @@ private fun LibrarySection(
             titleContentColor = colors.ink,
             textContentColor = colors.ink,
             tonalElevation = 0.dp,
-            title = { Text("移除模型？", fontWeight = FontWeight.SemiBold, fontSize = 16.sp) },
+            title = { Text(stringResource(R.string.hub_confirm_remove), fontWeight = FontWeight.SemiBold, fontSize = 16.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(target.label, color = colors.ink, fontSize = 14.sp)
@@ -188,7 +190,7 @@ private fun LibrarySection(
                         color = colors.muted,
                         style = MonoMeta,
                     )
-                    Text("本地文件会被删除，再次使用需要重新导入或下载。", color = colors.muted, fontSize = 12.sp)
+                    Text(stringResource(R.string.hub_remove_info), color = colors.muted, fontSize = 12.sp)
                 }
             },
             confirmButton = {
@@ -198,12 +200,12 @@ private fun LibrarySection(
                         onRemove(target.sha256)
                     },
                 ) {
-                    Text("移除", color = colors.danger)
+                    Text(stringResource(R.string.hub_remove), color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingRemoval = null }) {
-                    Text("取消", color = colors.ink)
+                    Text(stringResource(R.string.hub_cancel), color = colors.ink)
                 }
             },
         )
@@ -242,14 +244,14 @@ private fun LibraryRow(
             if (meta.isNotBlank()) Text(meta, color = colors.muted, style = MonoMeta)
         }
         when {
-            active -> Text("使用中", color = colors.muted, style = MonoMeta)
+            active -> Text(stringResource(R.string.hub_active), color = colors.muted, style = MonoMeta)
             else -> {
                 if (model.available) {
-                    CompactAction("切换", enabled = switchable, onClick = onSwitch)
+                    CompactAction(stringResource(R.string.hub_switch), enabled = switchable, onClick = onSwitch)
                 } else {
-                    Text("文件缺失", color = colors.danger, style = MonoMeta)
+                    Text(stringResource(R.string.hub_missing), color = colors.danger, style = MonoMeta)
                 }
-                CompactAction("移除", enabled = enabled, onClick = onRemove, tint = colors.danger)
+                CompactAction(stringResource(R.string.hub_remove), enabled = enabled, onClick = onRemove, tint = colors.danger)
             }
         }
     }
@@ -277,20 +279,20 @@ private fun HubAcquireRow(
     ) {
         CartridgeSegmentedControl(
             options = listOf(
-                "自动" to MirrorPreference.AUTO,
-                "魔搭" to MirrorPreference.MODELSCOPE_FIRST,
+                stringResource(R.string.hub_auto) to MirrorPreference.AUTO,
+                stringResource(R.string.hub_ms) to MirrorPreference.MODELSCOPE_FIRST,
                 "HF" to MirrorPreference.HUGGINGFACE_FIRST,
             ),
             selected = state.mirrorPreference,
             onSelect = onSelectMirror,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("导入本地 .gguf", modifier = Modifier.weight(1f), color = colors.ink, fontSize = 14.sp)
-            CompactAction("选择", enabled = canWrite, onClick = onPickModel)
+            Text(stringResource(R.string.hub_gguf), modifier = Modifier.weight(1f), color = colors.ink, fontSize = 14.sp)
+            CompactAction(stringResource(R.string.hub_choose), enabled = canWrite, onClick = onPickModel)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (state.mmprojReady) state.mmprojLabel.ifBlank { "mmproj.gguf" } else "视觉投影",
+                if (state.mmprojReady) state.mmprojLabel.ifBlank { "mmproj.gguf" } else stringResource(R.string.hub_projector),
                 modifier = Modifier.weight(1f),
                 color = if (state.mmprojReady) colors.ink else colors.muted,
                 fontSize = 14.sp,
@@ -298,9 +300,9 @@ private fun HubAcquireRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (state.mmprojReady) {
-                CompactAction("卸载", enabled = !state.busy, onClick = onUnloadMmproj, tint = colors.danger)
+                CompactAction(stringResource(R.string.hub_detach), enabled = !state.busy, onClick = onUnloadMmproj, tint = colors.danger)
             }
-            CompactAction("选择", enabled = state.modelReady && canWrite, onClick = onPickMmproj)
+            CompactAction(stringResource(R.string.hub_choose), enabled = state.modelReady && canWrite, onClick = onPickMmproj)
         }
     }
 }

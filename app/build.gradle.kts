@@ -187,8 +187,8 @@ android {
         applicationId = "dev.cartridge"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.2"
+        versionCode = 5
+        versionName = "0.5.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -268,6 +268,8 @@ android {
 
     packaging {
         jniLibs {
+            // Link against the NDK stub at build time. Only Android provides the runtime loader.
+            excludes += "**/libvulkan.so"
             // Extract libllama.so / libggml.so / libggml-cpu.so so the linker can resolve DT_NEEDED.
             useLegacyPackaging = true
         }

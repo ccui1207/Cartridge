@@ -1,0 +1,6 @@
+<resources>
+    <string name="bundled_note">Included LoRAs · Tap to install and use offline. Qwen Research License, for research and evaluation only.</string>
+    <string name="bundled_issue">Issue triage · Bug, feature or question</string>
+    <string name="bundled_sentiment">Sentiment · Positive, neutral or negative</string>
+    <string name="bundled_conflict">Another model already has a cartridge with this ID. It has been kept.</string>
+</resources>

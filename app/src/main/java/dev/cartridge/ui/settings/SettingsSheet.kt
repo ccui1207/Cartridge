@@ -1,5 +1,7 @@
 package dev.cartridge.ui.settings
 
+import androidx.compose.ui.res.stringResource
+import dev.cartridge.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -85,7 +87,7 @@ internal fun SettingsSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Settings",
+                    stringResource(R.string.hub_settings),
                     modifier = Modifier.weight(1f),
                     color = colors.ink,
                     fontSize = 17.sp,
@@ -95,7 +97,7 @@ internal fun SettingsSheet(
                     Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭", tint = colors.muted, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.hub_off), tint = colors.muted, modifier = Modifier.size(18.dp))
                 }
             }
             Box(Modifier.fillMaxWidth().height(Hairline).background(colors.hairline))

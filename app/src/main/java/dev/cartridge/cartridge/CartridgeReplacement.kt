@@ -1,5 +1,6 @@
 package dev.cartridge.cartridge
 
+import dev.cartridge.localized
 import java.io.File
 
 /**
@@ -18,7 +19,7 @@ internal object CartridgeReplacement {
         val staged = CartridgeArchive.stage(archive, destRoot)
         if (!staged.installed.manifest.baseModelSha256.equals(baseHash, ignoreCase = true)) {
             CartridgeArchive.discardStaged(staged)
-            throw CartridgeFormatException("卡带要求的基座 SHA-256 与当前模型不一致")
+            throw CartridgeFormatException(localized("卡带要求的基座 SHA-256 与当前模型不一致", "Cartridge requires a different base model SHA-256"))
         }
         try {
             mount(staged.installed)

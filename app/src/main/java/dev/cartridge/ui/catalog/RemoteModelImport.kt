@@ -1,5 +1,7 @@
 package dev.cartridge.ui.catalog
 
+import androidx.compose.ui.res.stringResource
+import dev.cartridge.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,11 +61,11 @@ internal fun CurrentModelCard(state: ChatUiState, memory: DeviceMemorySnapshot) 
     val ram = DeviceMemoryAdvisor.ramLabel(memory.totalMemBytes)
     ModelCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("CURRENT MODEL", modifier = Modifier.weight(1f), color = colors.muted, style = MonoMeta)
+            Text(stringResource(R.string.hub_current), modifier = Modifier.weight(1f), color = colors.muted, style = MonoMeta)
             if (ram != null) Text(ram, color = colors.muted, style = MonoMeta)
         }
         if (!state.modelReady) {
-            Text("尚未加载基座", color = colors.ink, fontSize = 14.sp)
+            Text(stringResource(R.string.hub_none), color = colors.ink, fontSize = 14.sp)
         } else {
             val verified = CapabilityCatalog.artifacts.any {
                 it.type == ArtifactType.BASE_MODEL && it.sha256.equals(state.modelSha256, ignoreCase = true)
@@ -93,11 +95,11 @@ internal fun CurrentModelCard(state: ChatUiState, memory: DeviceMemorySnapshot) 
             }.joinToString(" · ")
             if (meta.isNotBlank()) Text(meta, color = colors.muted, style = MonoMeta)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                SourceChip(if (verified) "目录已验证" else "本地自定义基座")
+                SourceChip(if (verified) stringResource(R.string.hub_verified) else stringResource(R.string.hub_local))
                 val mounted = state.mountedId?.let { id -> state.cartridges.firstOrNull { it.manifest.id == id } }
                 if (mounted != null) {
                     val name = state.names[mounted.manifest.id]?.takeIf(String::isNotBlank) ?: mounted.manifest.name
-                    SourceChip("已挂载 $name")
+                    SourceChip(stringResource(R.string.hub_mounted, name))
                 }
             }
         }
@@ -134,14 +136,14 @@ internal fun RemoteModelImport(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "从魔搭 / Hugging Face 链接导入",
+                stringResource(R.string.hub_link),
                 modifier = Modifier.weight(1f),
                 color = colors.ink,
                 fontSize = 14.sp,
             )
             Icon(
                 Icons.Filled.KeyboardArrowDown,
-                contentDescription = if (expanded) "收起" else "展开",
+                contentDescription = if (expanded) stringResource(R.string.hub_collapse) else stringResource(R.string.hub_expand),
                 tint = colors.muted,
                 modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f),
             )
@@ -172,7 +174,7 @@ internal fun RemoteModelImport(
                         color = colors.muted,
                         style = MonoMeta,
                     )
-                    InlineAction("取消", enabled = true, onClick = onCancel)
+                    InlineAction(stringResource(R.string.hub_cancel), enabled = true, onClick = onCancel)
                 }
             }
         }
@@ -194,12 +196,12 @@ internal fun RemoteModelImport(
                         cursorBrush = SolidColor(colors.ink),
                         decorationBox = { inner ->
                             Box {
-                                if (link.isEmpty()) Text("仓库链接或 GGUF 直链", color = colors.muted, fontSize = 13.sp)
+                                if (link.isEmpty()) Text(stringResource(R.string.hub_paste), color = colors.muted, fontSize = 13.sp)
                                 inner()
                             }
                         },
                     )
-                    InlineAction("解析", enabled = link.isNotBlank() && !resolution.loading, inverse = true, onClick = {
+                    InlineAction(stringResource(R.string.hub_resolve), enabled = link.isNotBlank() && !resolution.loading, inverse = true, onClick = {
                         submitted = link.trim()
                         selected = null
                         includeMmproj = true
@@ -207,13 +209,13 @@ internal fun RemoteModelImport(
                     })
                 }
                 if (link.trim() == submitted) {
-                    if (resolution.loading) ModelMetadata("正在解析模型文件…")
+                    if (resolution.loading) ModelMetadata(stringResource(R.string.hub_fetching))
                     resolution.error?.let { Text(it, color = colors.danger, fontSize = 13.sp) }
                     resolution.result?.let { result ->
-                        val source = if (result.isDirectLink) "用户直链导入" else mirrorLabel(result.source)
+                        val source = if (result.isDirectLink) stringResource(R.string.hub_direct) else mirrorLabel(result.source)
                         ModelMetadata("${result.title} · $source")
                         if (result.onlySplitShards) {
-                            Text("暂不支持分片 GGUF 模型", color = colors.ink, fontSize = 13.sp)
+                            Text(stringResource(R.string.hub_split), color = colors.ink, fontSize = 13.sp)
                         }
                         result.models.forEach { option ->
                             val model = option.model
@@ -226,7 +228,7 @@ internal fun RemoteModelImport(
                                         .padding(8.dp),
                                 ) {
                                     Text(model.displayName, color = colors.muted, fontSize = 13.sp)
-                                    ModelMetadata("分片模型 · 暂不支持")
+                                    ModelMetadata(stringResource(R.string.hub_unsupported))
                                 }
                                 return@forEach
                             }
@@ -245,13 +247,13 @@ internal fun RemoteModelImport(
                                     listOfNotNull(
                                         model.quantization,
                                         artifactInfo(model, resolution.reusedHashes),
-                                        option.mmproj?.let { "配套投影" },
-                                        "视觉投影".takeIf { projectionOnly },
+                                        option.mmproj?.let { stringResource(R.string.hub_paired) },
+                                        stringResource(R.string.hub_projector).takeIf { projectionOnly },
                                     ).joinToString(" · "),
                                 )
                                 if (active) {
                                     if (projectionOnly) {
-                                        ModelMetadata(if (state.modelReady) "请确认投影与当前基座配套" else "请先加载配套基座")
+                                        ModelMetadata(if (state.modelReady) stringResource(R.string.hub_check) else stringResource(R.string.hub_load_first))
                                     }
                                     option.mmproj?.let { projection ->
                                         Row(
@@ -261,24 +263,24 @@ internal fun RemoteModelImport(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Checkbox(includeMmproj, onCheckedChange = null, modifier = Modifier.padding(end = 8.dp))
-                                            ModelMetadata("下载并绑定 ${projection.fileName} · ${artifactInfo(projection, resolution.reusedHashes)}")
+                                            ModelMetadata(stringResource(R.string.hub_attach_file, projection.fileName, artifactInfo(projection, resolution.reusedHashes)))
                                         }
                                     }
                                     val reused = model.sha256 in resolution.reusedHashes &&
                                         (!includeMmproj || option.mmproj == null || option.mmproj.sha256 in resolution.reusedHashes)
                                     InlineAction(
                                         label = when {
-                                            reused && projectionOnly -> "绑定本地投影"
-                                            reused -> "加载本地文件"
-                                            projectionOnly -> "确认下载并绑定"
-                                            else -> "确认下载并加载"
+                                            reused && projectionOnly -> stringResource(R.string.hub_attach_local)
+                                            reused -> stringResource(R.string.hub_load_local)
+                                            projectionOnly -> stringResource(R.string.hub_download_attach)
+                                            else -> stringResource(R.string.hub_download_load)
                                         },
                                         enabled = !state.busy && !transferring && (!projectionOnly || state.modelReady),
                                         inverse = true,
                                         onClick = { onDownload(model.id, includeMmproj) },
                                     )
                                 } else {
-                                    InlineAction("选择", enabled = !transferring, onClick = {
+                                    InlineAction(stringResource(R.string.hub_choose), enabled = !transferring, onClick = {
                                         selected = model.id
                                         includeMmproj = true
                                     })
@@ -292,12 +294,13 @@ internal fun RemoteModelImport(
     }
 }
 
+@Composable
 private fun artifactInfo(artifact: Artifact, reused: Set<String>): String {
-    val size = if (artifact.sizeBytes > 0) formatBytes(artifact.sizeBytes) else "体积未知"
+    val size = if (artifact.sizeBytes > 0) formatBytes(artifact.sizeBytes) else stringResource(R.string.hub_unknown)
     val hash = when {
-        artifact.sha256 in reused -> "SHA-256 已命中本地"
+        artifact.sha256 in reused -> stringResource(R.string.hub_found)
         artifact.sha256.isNotBlank() -> "SHA-256 ${artifact.sha256.take(8)}"
-        else -> "下载后计算 SHA-256"
+        else -> stringResource(R.string.hub_hash)
     }
     return "$size · $hash"
 }

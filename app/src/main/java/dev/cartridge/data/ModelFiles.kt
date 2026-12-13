@@ -1,5 +1,6 @@
 package dev.cartridge.data
 
+import dev.cartridge.localized
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -8,6 +9,7 @@ import dev.cartridge.cartridge.InstalledCartridge
 import dev.cartridge.cartridge.sha256
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 internal class ModelFiles(private val files: File, private val resolver: ContentResolver) {
     private val models = File(files, "models")
@@ -31,7 +33,7 @@ internal class ModelFiles(private val files: File, private val resolver: Content
     }
 
     fun copy(uri: Uri, destination: File, onBytes: (Long) -> Unit = {}) {
-        val input = resolver.openInputStream(uri) ?: throw IllegalStateException("无法读取所选文件")
+        val input = resolver.openInputStream(uri) ?: throw IllegalStateException(localized("无法读取所选文件", "Could not read the selected file"))
         input.use { source ->
             destination.outputStream().use { output ->
                 val buffer = ByteArray(1024 * 1024)
@@ -93,19 +95,20 @@ internal class ModelFiles(private val files: File, private val resolver: Content
         return deleted
     }
 
-    fun removeProjection(path: String?) {
-        if (path == File(models, "mmproj.gguf").absolutePath) File(path).delete()
+    /** Only delete a private import for this model. Catalog projectors can be shared. */
+    fun removeProjection(baseHash: String, path: String?) {
+        val file = projectionAt(path) ?: return
+        if (file == File(models, "mmproj.gguf").canonicalFile ||
+            file == projectionImport(baseHash).destination.canonicalFile
+        ) file.delete()
     }
 
-    fun projectionImport(): ProjectionImport {
-        models.mkdirs()
-        return ProjectionImport(File(models, "mmproj.gguf"), File(models, "mmproj.gguf.partial"))
-    }
+    fun projectionImport(baseHash: String): ProjectionImport = projectionImport(models, baseHash)
 
     fun installedCartridges(baseHash: String): List<InstalledCartridge> =
         CartridgeArchive.listInstalled(cartridges, baseHash)
 
-    fun withCartridgeImport(block: (File) -> Unit) {
+    suspend fun withCartridgeImport(block: suspend (File) -> Unit) {
         val archive = File(files, "imports/${System.currentTimeMillis()}.cartridge")
         try {
             block(archive)
@@ -141,10 +144,18 @@ internal class ModelFiles(private val files: File, private val resolver: Content
     )
 }
 
+internal fun projectionImport(models: File, baseHash: String): ProjectionImport {
+    require(baseHash.matches(Regex("[a-fA-F0-9]{64}")))
+    val directory = File(models, "projectors").apply { mkdirs() }
+    val name = "${baseHash.lowercase()}.gguf"
+    return ProjectionImport(File(directory, name), File(directory, "$name.partial"))
+}
+
 internal class ProjectionImport(val destination: File, val partial: File) {
     fun replace(): File {
-        if (destination.exists() && !destination.delete()) throw IllegalStateException("无法替换视觉投影文件")
-        if (!partial.renameTo(destination)) throw IllegalStateException("无法保存视觉投影文件")
+        // The native loader has already validated the staged file. Never unlink the
+        // previous copy first, since a failed rename must leave a usable fallback.
+        Files.move(partial.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         return destination
     }
 

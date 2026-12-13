@@ -22,6 +22,9 @@ internal class ConversationStore(
 
     suspend fun latestSession(): SessionEntity? = dao.latestSession()
 
+    suspend fun latestForModel(modelSha256: String, cartridgeId: String?): SessionEntity? =
+        dao.latestForModel(modelSha256, cartridgeId)
+
     suspend fun session(id: Long): SessionEntity? = dao.session(id)
 
     suspend fun messages(sessionId: Long): List<MessageEntity> = dao.messages(sessionId)
@@ -30,7 +33,8 @@ internal class ConversationStore(
 
     suspend fun touch(id: Long, updatedAt: Long) = dao.touch(id, updatedAt)
 
-    suspend fun beginTurn(user: MessageEntity): Long = dao.beginTurn(user)
+    suspend fun beginTurn(user: MessageEntity, modelSha256: String, cartridgeId: String?): TurnIds =
+        dao.beginTurn(user, modelSha256, cartridgeId)
 
     suspend fun insertMessage(message: MessageEntity): Long = dao.insertMessage(message)
 
@@ -56,6 +60,6 @@ internal fun cartridgeDatabase(context: Context): CartridgeDatabase {
             context.applicationContext,
             CartridgeDatabase::class.java,
             "cartridge.db",
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { database = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { database = it }
     }
 }

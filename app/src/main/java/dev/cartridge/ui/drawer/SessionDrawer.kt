@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,11 +29,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.cartridge.R
 import dev.cartridge.cartridge.displayName
 import dev.cartridge.ui.ChatUiState
 import dev.cartridge.ui.theme.Hairline
@@ -61,19 +65,19 @@ internal fun SessionDrawer(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(40.dp)
+                        .height(48.dp)
                         .clip(Slot)
                         .background(colors.inverse)
                         .clickable(onClick = onNewConversation),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("新建对话", color = colors.onInverse, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.ui_new_chat), color = colors.onInverse, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    state.conversations.forEach { conversation ->
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    items(state.conversations, key = { it.id }) { conversation ->
                         val installed = state.cartridges.firstOrNull { it.manifest.id == conversation.cartridgeId }
                         val label = when {
-                            conversation.cartridgeId == null -> "Base"
+                            conversation.cartridgeId == null -> stringResource(R.string.ui_base)
                             installed != null -> displayName(state.names[installed.manifest.id], installed.manifest.name)
                             else -> conversation.cartridgeId
                         }
@@ -108,7 +112,7 @@ internal fun SessionDrawer(
                                 )
                             }
                             IconButton(onClick = { onDeleteConversation(conversation.id) }, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.Filled.Delete, contentDescription = "删除会话", tint = colors.muted, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.ui_delete_chat), tint = colors.muted, modifier = Modifier.size(18.dp))
                             }
                         }
                     }

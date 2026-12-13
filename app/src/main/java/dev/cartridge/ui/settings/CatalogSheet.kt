@@ -1,5 +1,7 @@
 package dev.cartridge.ui.settings
 
+import androidx.compose.ui.res.stringResource
+import dev.cartridge.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -103,23 +105,18 @@ internal fun CatalogCard(
         Box(Modifier.align(Alignment.End)) {
             when (status) {
                 is DownloadStatus.Downloading -> ProgressChip(status, onCancel)
-                DownloadStatus.Verifying -> CompactAction("校验", enabled = false, onClick = {})
+                DownloadStatus.Verifying -> CompactAction(stringResource(R.string.hub_verify), enabled = false, onClick = {})
                 else -> {
-                    val label = when {
-                        status is DownloadStatus.Error -> "重试"
-                        ready -> "挂载"
-                        else -> "下载"
-                    }
+                    val mount = ready && status !is DownloadStatus.Error
                     CompactAction(
-                        label = label,
-                        enabled = !state.busy && (label != "挂载" || !state.generating),
-                        inverse = label == "挂载",
-                        onClick = {
-                            when (label) {
-                                "挂载" -> onMount()
-                                else -> onDownload()
-                            }
+                        label = when {
+                            mount -> stringResource(R.string.hub_mount)
+                            status is DownloadStatus.Error -> stringResource(R.string.hub_retry)
+                            else -> stringResource(R.string.hub_download)
                         },
+                        enabled = !state.busy && (!mount || !state.generating),
+                        inverse = mount,
+                        onClick = if (mount) onMount else onDownload,
                     )
                 }
             }

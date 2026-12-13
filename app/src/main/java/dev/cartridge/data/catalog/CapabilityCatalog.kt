@@ -1,5 +1,6 @@
 package dev.cartridge.data.catalog
 
+import dev.cartridge.localized
 import dev.cartridge.data.CatalogEntry
 import dev.cartridge.data.CatalogKind
 import dev.cartridge.data.CatalogRepository
@@ -11,32 +12,32 @@ internal object CapabilityCatalog {
         Capability(
             id = "daily-chat",
             title = "Qwen2.5-3B Instruct",
-            subtitle = "Q4_K_M · 纯文本",
-            category = "文本",
+            subtitle = localized("Q4_K_M · 纯文本", "Q4_K_M · Text"),
+            category = localized("文本", "Text"),
             baseArtifactId = "qwen25-3b-q4km",
             modality = ModelModality.TEXT,
-            defaultSystemPrompt = "你是一个简洁、有用的中文助手。",
+            defaultSystemPrompt = localized("用用户的语言简洁回答。", "Reply concisely in the language of the user."),
             estimatedRamMb = 2865,
         ),
         Capability(
             id = "daily-chat-q4_0",
             title = "Qwen2.5-3B Instruct",
-            subtitle = "Q4_0 · 纯文本",
-            category = "文本",
+            subtitle = localized("Q4_0 · 纯文本", "Q4_0 · Text"),
+            category = localized("文本", "Text"),
             baseArtifactId = "qwen25-3b-q4_0",
             modality = ModelModality.TEXT,
-            defaultSystemPrompt = "你是一个简洁、有用的中文助手。",
+            defaultSystemPrompt = localized("用用户的语言简洁回答。", "Reply concisely in the language of the user."),
             estimatedRamMb = 2700,
         ),
         Capability(
             id = "vision",
             title = "Qwen2.5-VL-3B Instruct",
-            subtitle = "Q4_K_M · 视觉，含配套投影",
-            category = "视觉",
+            subtitle = localized("Q4_K_M · 视觉，含配套投影", "Q4_K_M · Vision with projector"),
+            category = localized("视觉", "Vision"),
             baseArtifactId = "qwen25-vl-3b-q4km",
             optionalMmprojArtifactId = "qwen25-vl-3b-mmproj",
             modality = ModelModality.MULTIMODAL_VISION,
-            defaultSystemPrompt = "请结合图片，用中文简洁回答。",
+            defaultSystemPrompt = localized("结合图片，用用户的语言简洁回答。", "Use the image and reply concisely in the language of the user."),
             estimatedRamMb = 2600,
         ),
     )

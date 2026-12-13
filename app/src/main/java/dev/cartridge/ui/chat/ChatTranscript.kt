@@ -2,6 +2,7 @@ package dev.cartridge.ui.chat
 
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,12 +36,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.cartridge.cartridge.displayName
+import dev.cartridge.R
+import dev.cartridge.cartridge.BundledCartridges
+import dev.cartridge.data.formatBytes
 import dev.cartridge.ui.ChatUiState
 import dev.cartridge.ui.Telemetry
 import dev.cartridge.ui.markdown.CartridgeMarkdownText
@@ -55,12 +61,6 @@ import dev.cartridge.ui.trial.TrialTasks
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-private val EmptyPrompts = listOf(
-    "用三句话解释这段代码",
-    "把下面的内容整理成清单",
-    "写一个简短的 Kotlin 函数",
-)
-
 @Composable
 internal fun ModelGate(
     state: ChatUiState,
@@ -76,48 +76,51 @@ internal fun ModelGate(
         it.capabilityId == TrialTasks.BASE_CAPABILITY && !it.done && it.error == null
     }
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp),
+        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("在手机上运行模型", color = colors.ink, fontSize = 23.sp, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.ui_welcome), color = colors.ink, fontSize = 23.sp, textAlign = TextAlign.Center)
         Text(
-            "从 Qwen2.5-3B 开始，或导入自己的 GGUF 模型。",
+            stringResource(R.string.ui_welcome_hint),
             color = colors.muted,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
         )
         if (progress != null) {
             Text(
-                "正在下载 ${progress.percent}%",
+                stringResource(R.string.ui_downloading, progress.percent),
                 color = colors.muted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
             )
             Text(
-                "取消下载",
+                stringResource(R.string.ui_cancel_download),
                 modifier = Modifier.clickable(onClick = onCancelTrial).padding(12.dp),
                 color = colors.ink,
                 fontSize = 14.sp,
             )
         } else {
             Text(
-                TrialTasks.downloadLabel(installed),
+                if (installed) stringResource(R.string.ui_open_model)
+                else stringResource(R.string.ui_download_model, formatBytes(TrialTasks.baseBytes())),
                 modifier = Modifier
                     .clip(Capsule)
                     .background(colors.inverse)
                     .clickable(enabled = !state.busy, onClick = onBeginTrial)
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                textAlign = TextAlign.Center,
                 color = colors.onInverse,
                 fontSize = 14.sp,
             )
         }
         Text(
-            "导入本地模型",
+            stringResource(R.string.ui_local_model),
             modifier = Modifier
+                .clip(Capsule)
                 .border(Hairline, colors.hairline, Capsule)
                 .clickable(enabled = progress == null && !state.busy, onClick = onPickModel)
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             color = colors.ink,
             fontSize = 14.sp,
         )
@@ -138,15 +141,9 @@ internal fun StartupLoading(status: String, modifier: Modifier = Modifier) {
             strokeWidth = 2.dp,
         )
         Text(
-            status.ifBlank { "正在加载基座模型" },
+            status.ifBlank { stringResource(R.string.ui_loading) },
             color = colors.ink,
             fontSize = 16.sp,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            "正在映射模型，请稍候",
-            color = colors.muted,
-            fontSize = 12.sp,
             textAlign = TextAlign.Center,
         )
     }
@@ -183,7 +180,7 @@ internal fun Transcript(
         }
         if (listState.canScrollBackward) {
             Text(
-                "回到最新",
+                stringResource(R.string.ui_latest),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
                     .clip(Capsule).background(colors.inverse)
                     .clickable { scope.launch { listState.scrollToItem(0) } }
@@ -195,43 +192,50 @@ internal fun Transcript(
     }
 }
 
+/** A bundled example only makes sense with its exact base and mounted adapter. */
+@StringRes
+internal fun demoHint(mountedId: String?, modelSha256: String): Int? {
+    if (mountedId == null || mountedId !in BundledCartridges.available(modelSha256, emptyList())) return null
+    return when (mountedId) {
+        "issue-triage" -> R.string.ui_triage_hint
+        "sentiment" -> R.string.ui_sentiment_hint
+        else -> null
+    }
+}
+
 @Composable
 private fun EmptyTranscript(state: ChatUiState, onPrompt: (String) -> Unit, modifier: Modifier, mathPage: Boolean) {
     val colors = cartridgeColors()
     val mounted = state.cartridges.firstOrNull { it.manifest.id == state.mountedId }
-    val examples = if (mathPage) listOf("解方程 x² − 5x + 6 = 0，并写出步骤", "证明 √2 是无理数") else EmptyPrompts
-    val cartridge = mounted?.let { displayName(state.names[it.manifest.id], it.manifest.name) }
+    val hint = demoHint(mounted?.manifest?.id, state.modelSha256)
+    val examples = when {
+        hint != null -> listOf(R.string.ui_demo_prompt)
+        mathPage -> listOf(R.string.ui_math_quadratic, R.string.ui_math_proof)
+        mounted != null -> emptyList()
+        else -> listOf(R.string.ui_prompt_explain, R.string.ui_prompt_list, R.string.ui_prompt_code)
+    }
     Column(
-        modifier.fillMaxWidth().padding(horizontal = 28.dp),
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (mathPage) Text("数学推理", color = colors.ink, fontSize = 23.sp)
-        if (cartridge != null) {
-            Text(
-                cartridge,
-                color = colors.faint,
-                style = MonoMeta.copy(fontSize = 12.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        when {
+            hint != null -> Text(stringResource(hint), color = colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+            mathPage -> Text(stringResource(R.string.ui_math), color = colors.ink, fontSize = 23.sp)
         }
-        Column(
-            Modifier.padding(top = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            examples.forEach { prompt ->
+        if (state.draft.isBlank()) {
+            examples.forEach { id ->
+                val prompt = stringResource(id)
                 Text(
                     prompt,
                     modifier = Modifier
-                        .border(Hairline, colors.hairline, Capsule)
+                        .clip(CardShape)
+                        .border(Hairline, colors.hairline, CardShape)
                         .clickable(enabled = state.modelReady && !state.busy && !state.generating) { onPrompt(prompt) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
                     color = colors.ink,
-                    fontSize = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    fontSize = 14.sp,
                 )
             }
         }
@@ -252,7 +256,7 @@ private fun MessageRow(state: ChatUiState, index: Int) {
                 ChatImage(path, Modifier.heightIn(max = 220.dp).clip(CardShape))
             }
             when {
-                task != null && streaming -> Text("正在生成${task.title}…", color = colors.muted, fontSize = 14.sp)
+                task != null && streaming -> Text(stringResource(R.string.ui_trial_generating, stringResource(task.title)), color = colors.muted, fontSize = 14.sp)
                 task != null -> dev.cartridge.ui.trial.TrialOutput(task, message.text, telemetry)
                 message.text.isNotEmpty() -> CartridgeMarkdownText(message.text)
                 streaming -> BreathingDot()

@@ -1,5 +1,6 @@
 package dev.cartridge.data.voice
 
+import dev.cartridge.localized
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -103,9 +104,12 @@ class AndroidRealtimeVoiceController(
         _presentation.update {
             it.copy(
                 error = if (started) {
-                    "正在下载语音包，完成后重新点麦克风"
+                    localized(
+                        "正在下载语音包，完成后重新点麦克风",
+                        "Downloading the speech pack. Tap the microphone again when it finishes.",
+                    )
                 } else {
-                    "无法自动下载语音包，请在系统语音设置中手动下载"
+                    localized("无法自动下载语音包，请在系统语音设置中手动下载", "Download the speech pack manually in system voice settings.")
                 },
                 actions = if (started) emptyList() else listOf(VoiceAction.OPEN_VOICE_SETTINGS),
             )
@@ -141,7 +145,7 @@ class AndroidRealtimeVoiceController(
     private fun listen() {
         if (closed) return
         if (!hasRecordPermission()) {
-            resetToReady("请授权麦克风后开始聆听")
+            resetToReady(microphonePermissionMessage())
             return
         }
         val id = ++turnId
@@ -165,7 +169,7 @@ class AndroidRealtimeVoiceController(
                 if (!isCurrent()) return
                 val transcript = text.trim()
                 if (transcript.isEmpty()) {
-                    resetToReady("未听清，请重试")
+                    resetToReady(unclearSpeechMessage())
                 } else {
                     beginGeneration(id, transcript)
                 }

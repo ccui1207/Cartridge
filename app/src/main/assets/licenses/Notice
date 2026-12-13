@@ -1,0 +1,6 @@
+Qwen is licensed under the Qwen RESEARCH LICENSE AGREEMENT, Copyright (c) Alibaba Cloud. All Rights Reserved.
+
+Cartridge contributors trained the Issue Triage and Sentiment LoRA adapters
+using Qwen2.5-3B-Instruct and converted the modified parameters to GGUF.
+These are independent research and evaluation examples. The base model is
+downloaded separately. See QWEN-LICENSE.txt for the applicable terms.

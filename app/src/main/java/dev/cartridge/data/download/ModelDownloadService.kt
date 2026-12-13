@@ -1,5 +1,6 @@
 package dev.cartridge.data.download
 
+import dev.cartridge.localized
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -48,7 +49,7 @@ internal class ModelDownloadService : Service() {
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(coordinator.notification.value), type)
         } catch (exception: RuntimeException) {
-            coordinator.serviceStopped(exception.localizedMessage ?: "无法启动后台下载")
+            coordinator.serviceStopped(exception.localizedMessage ?: localized("无法启动后台下载", "Could not start background download"))
             finish()
             return START_NOT_STICKY
         }
@@ -75,12 +76,12 @@ internal class ModelDownloadService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        coordinator.serviceStopped("后台下载已达到系统时限")
+        coordinator.serviceStopped(localized("后台下载已达到系统时限", "Background download reached the system time limit"))
         finish()
     }
 
     override fun onDestroy() {
-        if (!finished) coordinator.serviceStopped("后台下载已停止")
+        if (!finished) coordinator.serviceStopped(localized("后台下载已停止", "Background download stopped"))
         scope.cancel()
         super.onDestroy()
     }
@@ -100,7 +101,7 @@ internal class ModelDownloadService : Service() {
 
     private fun createChannel() {
         notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "模型下载", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CHANNEL_ID, localized("模型下载", "Model downloads"), NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -111,7 +112,7 @@ internal class ModelDownloadService : Service() {
     private fun notification(state: DownloadNotificationState?): Notification {
         val percent = state?.filePercent
         val content = buildList {
-            if (state == null) add("正在准备")
+            if (state == null) add(localized("正在准备", "Preparing…"))
             else {
                 add("${state.index}/${state.total}")
                 if (percent != null) add("$percent%")
@@ -121,7 +122,7 @@ internal class ModelDownloadService : Service() {
         }.joinToString(" · ")
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("正在下载模型")
+            .setContentTitle(localized("正在下载模型", "Downloading model"))
             .setContentText(content)
             .setProgress(100, percent ?: 0, percent == null)
             .setOnlyAlertOnce(true)
@@ -134,7 +135,7 @@ internal class ModelDownloadService : Service() {
                 .setData(Uri.parse("cartridge://download/${state.requestId}"))
                 .putExtra(EXTRA_REQUEST, state.requestId)
             val pending = PendingIntent.getService(this, 0, cancel, PendingIntent.FLAG_IMMUTABLE)
-            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "取消", pending)
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, localized("取消", "Cancel"), pending)
         }
         return builder.build()
     }

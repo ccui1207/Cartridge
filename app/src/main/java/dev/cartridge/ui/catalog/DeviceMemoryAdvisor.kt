@@ -1,5 +1,6 @@
 package dev.cartridge.ui.catalog
 
+import dev.cartridge.localized
 enum class MemoryFitLevel {
     COMFORTABLE,
     TIGHT,
@@ -44,9 +45,9 @@ object DeviceMemoryAdvisor {
     }
 
     fun label(level: MemoryFitLevel): String = when (level) {
-        MemoryFitLevel.COMFORTABLE -> "适配本机"
-        MemoryFitLevel.TIGHT -> "内存偏紧"
-        MemoryFitLevel.HEAVY -> "内存可能不足"
+        MemoryFitLevel.COMFORTABLE -> localized("适配本机", "Fits this device")
+        MemoryFitLevel.TIGHT -> localized("内存偏紧", "Limited memory")
+        MemoryFitLevel.HEAVY -> localized("内存可能不足", "May exceed device memory")
         MemoryFitLevel.UNKNOWN -> ""
     }
 

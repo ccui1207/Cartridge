@@ -1,5 +1,6 @@
 package dev.cartridge.ui.settings
 
+import dev.cartridge.localized
 import dev.cartridge.data.catalog.MirrorPreference
 
 internal data class SettingsControlsState(
@@ -28,7 +29,7 @@ internal fun resolveSettingsControlsState(
         backendEnabled = !locked,
         threadsEnabled = !locked,
         vulkanSegmentEnabled = vulkanAvailable && !locked,
-        lockCaption = if (locked) "生成或切换完成后可调整" else null,
+        lockCaption = if (locked) localized("生成或切换完成后可调整", "Wait for generation or switching to finish") else null,
         webSearch = webSearch,
         mirror = mirror,
     )

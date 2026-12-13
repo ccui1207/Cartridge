@@ -20,6 +20,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CatalogDownloadTest {
+    @get:org.junit.Rule val language = dev.cartridge.ChineseLocaleRule()
+
     @Test
     fun parsesBuiltinCatalogAndRejectsABadHash() {
         val catalog = parseCatalog(sampleCatalog())

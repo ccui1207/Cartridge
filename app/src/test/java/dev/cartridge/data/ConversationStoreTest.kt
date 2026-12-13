@@ -58,6 +58,66 @@ class ConversationStoreTest {
     }
 
     @Test
+    fun recentChatsStayWithTheirBaseAndCartridge() = runBlocking {
+        val a = "ab".repeat(32)
+        val b = "cd".repeat(32)
+        fun user(time: Long) = MessageEntity(
+            sessionId = 0, role = "user", content = "hello", imagePath = null, createdAt = time,
+        )
+        val first = store.beginTurn(user(1), a, null)
+        val card = store.beginTurn(user(2), a, "notes")
+        val other = store.beginTurn(user(3), b, "notes")
+
+        assertEquals(first.sessionId, store.latestForModel(a, null)?.id)
+        assertEquals(card.sessionId, store.latestForModel(a.uppercase(), "notes")?.id)
+        assertEquals(other.sessionId, store.latestForModel(b, "notes")?.id)
+        assertNull(store.latestForModel(b, null))
+        val wrong = user(4).copy(sessionId = card.sessionId)
+        assertTrue(runCatching { store.beginTurn(wrong, b, "notes") }.isFailure)
+        assertTrue(runCatching { store.beginTurn(wrong, a, null) }.isFailure)
+        assertEquals(2, store.messages(card.sessionId).size)
+        assertEquals(2L, store.session(card.sessionId)?.updatedAt)
+        assertEquals(card.sessionId, store.beginTurn(wrong, a, "notes").sessionId)
+        assertEquals(4, store.messages(card.sessionId).size)
+    }
+
+    @Test
+    fun reopeningDatabaseRestoresTheSelectedChatPerModelAndCartridge() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "model-switch-reopen.db"
+        context.deleteDatabase(name)
+        fun open() = Room.databaseBuilder(context, CartridgeDatabase::class.java, name).build()
+        fun user(text: String) = MessageEntity(
+            sessionId = 0, role = "user", content = text, imagePath = null, createdAt = 5,
+        )
+        val a = "11".repeat(32)
+        val b = "22".repeat(32)
+        val first = open()
+        try {
+            val dao = first.conversations()
+            val older = dao.beginTurn(user("older"), a, "one")
+            val newer = dao.beginTurn(user("newer"), a, "one")
+            assertEquals(newer.sessionId, dao.latestForModel(a, "one")?.id)
+            dao.beginTurn(user("second card"), a, "two")
+            dao.beginTurn(user("second base"), b, null)
+            dao.touch(older.sessionId, 8)
+        } finally {
+            first.close()
+        }
+        val next = open()
+        try {
+            val dao = next.conversations()
+            assertEquals("older", dao.latestForModel(a, "one")?.title)
+            assertEquals("second card", dao.latestForModel(a, "two")?.title)
+            assertEquals("second base", dao.latestForModel(b, null)?.title)
+            assertNull(dao.latestForModel(a, null))
+        } finally {
+            next.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun migratingVersionTwoPreservesExistingReplyAndSources() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "trial-migration.db"
@@ -85,13 +145,22 @@ class ConversationStoreTest {
         }
 
         val migrated = Room.databaseBuilder(context, CartridgeDatabase::class.java, name)
-            .addMigrations(MIGRATION_2_3)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
             .build()
         try {
             val reply = migrated.conversations().messages(1).single()
             assertEquals("旧回复", reply.content)
             assertEquals("[]", reply.sourcesJson)
             assertNull(reply.trialTaskId)
+            assertNull(migrated.conversations().session(1)?.modelSha256)
+            val user = MessageEntity(sessionId = 1, role = "user", content = "继续", imagePath = null, createdAt = 3)
+            val hash = "ab".repeat(32)
+            assertNull(migrated.conversations().latestForModel(hash, null))
+            assertTrue(runCatching { migrated.conversations().beginTurn(user, hash, "wrong") }.isFailure)
+            assertNull(migrated.conversations().session(1)?.modelSha256)
+            migrated.conversations().beginTurn(user, hash, null)
+            assertEquals(hash, migrated.conversations().session(1)?.modelSha256)
+            assertEquals("旧回复", migrated.conversations().messages(1).first().content)
         } finally {
             migrated.close()
             context.deleteDatabase(name)

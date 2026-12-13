@@ -1,5 +1,8 @@
 package dev.cartridge.ui.settings
 
+import dev.cartridge.localized
+import androidx.compose.ui.res.stringResource
+import dev.cartridge.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,7 +52,7 @@ internal fun InferenceEngineSettings(
     onSelectBackend: (InferenceBackend) -> Unit,
 ) {
     val colors = cartridgeColors()
-    SettingsSectionCard("推理引擎") {
+    SettingsSectionCard(stringResource(R.string.hub_engine)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             CartridgeSegmentedControl(
                 options = listOf(
@@ -95,7 +98,7 @@ internal fun InferenceEngineSettings(
         }
         HairlineDivider()
         HardwareSliderRow(
-            label = "线程",
+            label = stringResource(R.string.hub_threads),
             value = snapThreadCount(state.nThreads),
             choices = ThreadChoices,
             enabled = controls.threadsEnabled,
@@ -113,8 +116,8 @@ internal fun inferenceFootnote(
     backend: InferenceBackend,
     deviceName: String,
 ): String? = when {
-    !vulkanBuilt -> "当前安装包仅支持 CPU"
-    !vulkanAvailable -> "当前设备没有可用的 Vulkan 后端"
+    !vulkanBuilt -> localized("当前安装包仅支持 CPU", "This build only supports CPU")
+    !vulkanAvailable -> localized("当前设备没有可用的 Vulkan 后端", "Vulkan is unavailable on this device")
     backend == InferenceBackend.VULKAN && deviceName.isNotBlank() -> deviceName
     else -> null
 }
@@ -125,12 +128,12 @@ internal fun ModelTuningSettings(
     tuning: ModelTuningActions,
 ) {
     val colors = cartridgeColors()
-    SettingsSectionCard("模型适配") {
+    SettingsSectionCard(stringResource(R.string.hub_model)) {
         Column(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("对话模板", color = colors.ink, fontSize = 14.sp)
+            Text(stringResource(R.string.hub_template), color = colors.ink, fontSize = 14.sp)
             PromptTemplate.entries.chunked(4).forEach { row ->
                 Row(
                     Modifier.fillMaxWidth(),
@@ -138,7 +141,11 @@ internal fun ModelTuningSettings(
                 ) {
                     row.forEach { template ->
                         TuningChip(
-                            label = template.label,
+                            label = when (template) {
+                                PromptTemplate.AUTO -> stringResource(R.string.hub_auto)
+                                PromptTemplate.PLAIN -> stringResource(R.string.hub_plain)
+                                else -> template.label
+                            },
                             selected = state.promptTemplate == template,
                             modifier = Modifier.weight(1f),
                         ) { tuning.onTemplate(template) }
@@ -147,13 +154,13 @@ internal fun ModelTuningSettings(
                 }
             }
             Text(
-                "自动：优先使用模型自带模板，无法渲染时按架构选择",
+                stringResource(R.string.hub_auto_template),
                 color = colors.muted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
             )
 
-            Text("上下文窗口", color = colors.ink, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            Text(stringResource(R.string.hub_context), color = colors.ink, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -165,22 +172,22 @@ internal fun ModelTuningSettings(
                         !state.contextAuto && state.contextTokens == option.tokens
                     }
                     TuningChip(
-                        label = option.label,
+                        label = if (option.tokens == null) stringResource(R.string.hub_auto) else option.label,
                         selected = selected,
                         modifier = Modifier.weight(1f),
                     ) { tuning.onContext(option.tokens) }
                 }
             }
             Text(
-                if (state.contextAuto) "自动：按模型训练窗口和设备内存选择" else "当前 ${state.contextTokens} tokens",
+                if (state.contextAuto) stringResource(R.string.hub_auto_context) else stringResource(R.string.hub_ctx_tokens, state.contextTokens),
                 color = colors.muted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
             )
 
-            Text("采样", color = colors.ink, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            Text(stringResource(R.string.hub_sampling), color = colors.ink, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
             TuningSliderRow(
-                label = "温度",
+                label = stringResource(R.string.hub_temp),
                 value = state.temperature,
                 range = 0f..2f,
                 steps = 19,
@@ -200,11 +207,11 @@ internal fun ModelTuningSettings(
                 value = state.topK.toFloat(),
                 range = 0f..100f,
                 steps = 19,
-                format = { if (it.roundToInt() <= 0) "关闭" else it.roundToInt().toString() },
+                format = { if (it.roundToInt() <= 0) stringResource(R.string.hub_off) else it.roundToInt().toString() },
                 onChange = { tuning.onTopK(it.roundToInt()) },
             )
             TuningSliderRow(
-                label = "最大回复",
+                label = stringResource(R.string.hub_max),
                 value = state.maxTokens.toFloat(),
                 range = 128f..1024f,
                 steps = 13,
@@ -213,13 +220,13 @@ internal fun ModelTuningSettings(
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "按模型系列推荐的默认值",
+                    stringResource(R.string.hub_recommended),
                     color = colors.muted,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     modifier = Modifier.weight(1f),
                 )
-                CompactAction(label = "恢复默认", enabled = true, onClick = tuning.onReset)
+                CompactAction(label = stringResource(R.string.hub_reset), enabled = true, onClick = tuning.onReset)
             }
         }
     }
@@ -228,7 +235,7 @@ internal fun ModelTuningSettings(
 private data class ContextOption(val label: String, val tokens: Int?)
 
 private val ContextOptions = listOf(
-    ContextOption("自动", null),
+    ContextOption("", null),
     ContextOption("2K", 2048),
     ContextOption("4K", 4096),
     ContextOption("8K", 8192),
@@ -267,7 +274,7 @@ private fun TuningSliderRow(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     steps: Int,
-    format: (Float) -> String,
+    format: @Composable (Float) -> String,
     onChange: (Float) -> Unit,
 ) {
     val colors = cartridgeColors()

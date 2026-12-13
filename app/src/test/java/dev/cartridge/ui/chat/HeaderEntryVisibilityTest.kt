@@ -17,15 +17,17 @@ class HeaderEntryVisibilityTest {
     fun loadedBaseShowsImportOrMountedName() {
         val empty = cartridgeBar(modelReady = true, mountedName = null)
         assertTrue(empty.visible)
-        assertEquals("+ 加载卡带", empty.label)
+        assertEquals("Cartridges", empty.label)
+        assertEquals("卡带", cartridgeBar(true, null, "卡带").label)
 
         val mounted = cartridgeBar(modelReady = true, mountedName = "hello")
-        assertEquals("CARTRIDGE · hello", mounted.label)
+        assertEquals("hello", mounted.label)
     }
 
     @Test
     fun capsuleAsksToImportUntilABaseExists() {
-        assertEquals("导入模型", modelCapsuleLabel(modelReady = false, modelLabel = ""))
+        assertEquals("Models", modelCapsuleLabel(modelReady = false, modelLabel = ""))
+        assertEquals("模型", modelCapsuleLabel(false, "", "模型"))
         assertEquals("qwen2.5-3b-instruct", modelCapsuleLabel(modelReady = true, modelLabel = "qwen2.5-3b-instruct-Q4_K_M.gguf"))
     }
 }

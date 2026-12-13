@@ -9,6 +9,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import dev.cartridge.localized
 import java.util.Locale
 
 class AndroidTtsOutputEngine(context: Context) : SpeechOutputEngine {
@@ -84,11 +85,11 @@ class AndroidTtsOutputEngine(context: Context) : SpeechOutputEngine {
 
                 @Deprecated("Required by UtteranceProgressListener")
                 override fun onError(utteranceId: String) {
-                    postPlaybackFailure(id, utteranceId, "语音播报失败，请检查系统文字转语音设置")
+                    postPlaybackFailure(id, utteranceId, playbackFailureMessage())
                 }
 
                 override fun onStop(utteranceId: String, interrupted: Boolean) {
-                    postPlaybackFailure(id, utteranceId, "系统语音播报已停止，请重新聆听")
+                    postPlaybackFailure(id, utteranceId, localized("系统语音播报已停止，请重新聆听", "Playback stopped. Tap the microphone to listen again."))
                 }
             })
         }
@@ -101,22 +102,22 @@ class AndroidTtsOutputEngine(context: Context) : SpeechOutputEngine {
             val (id, text) = waiting.removeFirst()
             val current = engine
             if (status != TextToSpeech.SUCCESS || current == null) {
-                failPlayback(id, "设备未提供可用的文字转语音服务")
+                failPlayback(id, localized("设备未提供可用的文字转语音服务", "No text-to-speech service is available on this device."))
                 return
             }
             if (!requestFocus()) {
-                failPlayback(id, "暂时无法获取音频焦点，请重试")
+                failPlayback(id, localized("暂时无法获取音频焦点，请重试", "Audio is busy. Try again."))
                 return
             }
             val language = if (hanCharacter.containsMatchIn(text)) Locale.SIMPLIFIED_CHINESE else Locale.US
             if (!selectLanguage(current, language)) {
-                val label = if (language == Locale.SIMPLIFIED_CHINESE) "中文" else "英文"
-                failPlayback(id, "请在系统文字转语音设置中安装${label}语音包")
+                val label = languageLabel(language.toLanguageTag())
+                failPlayback(id, localized("请在系统文字转语音设置中安装${label}语音包", "Install the $label voice in system text-to-speech settings."))
                 return
             }
             playing.add(id)
             if (current.speak(text, TextToSpeech.QUEUE_ADD, null, id) != TextToSpeech.SUCCESS) {
-                failPlayback(id, "语音播报失败，请检查系统文字转语音设置")
+                failPlayback(id, playbackFailureMessage())
                 return
             }
         }
@@ -153,7 +154,15 @@ class AndroidTtsOutputEngine(context: Context) : SpeechOutputEngine {
             .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener({ change ->
                 if (id == focusId && change < 0) {
-                    playing.firstOrNull()?.let { failPlayback(it, "音频焦点已切换，请重新聆听") }
+                    playing.firstOrNull()?.let {
+                        failPlayback(
+                            it,
+                            localized(
+                                "音频焦点已切换，请重新聆听",
+                                "Another app took over the audio. Tap the microphone to listen again.",
+                            ),
+                        )
+                    }
                 }
             }, main)
             .build()
@@ -167,6 +176,9 @@ class AndroidTtsOutputEngine(context: Context) : SpeechOutputEngine {
         focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         focusRequest = null
     }
+
+    private fun playbackFailureMessage(): String =
+        localized("语音播报失败，请检查系统文字转语音设置", "Playback failed. Check the system text-to-speech settings.")
 
     private fun failPlayback(utteranceId: String, message: String) {
         stopAndFlush()

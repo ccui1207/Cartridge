@@ -1,5 +1,6 @@
 package dev.cartridge.cartridge
 
+import dev.cartridge.localized
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,14 +54,14 @@ object CartridgeArchive {
         val root = try {
             json.parseToJsonElement(text).jsonObject
         } catch (ex: Exception) {
-            throw CartridgeFormatException("manifest.json 不是合法 JSON")
+            throw CartridgeFormatException(localized("manifest.json 不是合法 JSON", "Invalid manifest.json"))
         }
         return try {
             readManifest(root)
         } catch (ex: CartridgeFormatException) {
             throw ex
         } catch (ex: Exception) {
-            throw CartridgeFormatException(ex.message ?: "manifest.json 无法解析")
+            throw CartridgeFormatException(ex.message ?: localized("manifest.json 无法解析", "Cannot parse manifest.json"))
         }
     }
 
@@ -75,15 +76,15 @@ object CartridgeArchive {
             baseModelSha256 = root.requiredString("base_model_sha256").lowercase(),
             adapterFile = safeRelativePath(root.requiredString("adapter_file")),
             scale = root.requiredFloat("scale").also {
-                if (!(it > 0f)) throw CartridgeFormatException("scale 必须大于 0")
+                if (!(it > 0f)) throw CartridgeFormatException(localized("scale 必须大于 0", "scale must be positive"))
             },
             systemPrompt = root.optionalString("system_prompt").orEmpty(),
             sampling = SamplingSpec(
                 temperature = sampling.requiredFloat("temperature").also {
-                    if (it < 0f || it > 5f) throw CartridgeFormatException("temperature 必须在 [0, 5]")
+                    if (it < 0f || it > 5f) throw CartridgeFormatException(localized("temperature 必须在 [0, 5]", "temperature must be between 0 and 5"))
                 },
                 topP = sampling.requiredFloat("top_p").also {
-                    if (!(it > 0f) || it > 1f) throw CartridgeFormatException("top_p 必须在 (0, 1]")
+                    if (!(it > 0f) || it > 1f) throw CartridgeFormatException(localized("top_p 必须在 (0, 1]", "top_p must be in (0, 1]"))
                 },
             ),
             grammarFile = grammar?.let(::safeRelativePath),
@@ -92,11 +93,11 @@ object CartridgeArchive {
 
     fun peekManifest(zipFile: File): CartridgeManifest {
         if (!zipFile.isFile) {
-            throw CartridgeFormatException("找不到卡带文件")
+            throw CartridgeFormatException(localized("找不到卡带文件", "Cartridge file not found"))
         }
         ZipFile(zipFile).use { zip ->
             val manifestEntry = zip.find("manifest.json")
-                ?: throw CartridgeFormatException("卡带里没有 manifest.json")
+                ?: throw CartridgeFormatException(localized("卡带里没有 manifest.json", "Missing manifest.json"))
             return zip.getInputStream(manifestEntry).bufferedReader().use { reader ->
                 parseManifest(reader.readText())
             }
@@ -131,32 +132,32 @@ object CartridgeArchive {
         }
 
     internal fun stage(zipFile: File, destRoot: File): StagedCartridge {
-        if (!zipFile.isFile) throw CartridgeFormatException("找不到卡带文件")
+        if (!zipFile.isFile) throw CartridgeFormatException(localized("找不到卡带文件", "Cartridge file not found"))
         val zip = try {
             ZipFile(zipFile)
         } catch (ex: Exception) {
-            throw CartridgeFormatException(ex.message ?: "卡带无法读取")
+            throw CartridgeFormatException(ex.message ?: localized("卡带无法读取", "Could not read cartridge"))
         }
         zip.use { zip ->
             val manifestEntry = zip.find("manifest.json")
-                ?: throw CartridgeFormatException("卡带里没有 manifest.json")
+                ?: throw CartridgeFormatException(localized("卡带里没有 manifest.json", "Missing manifest.json"))
             val manifest = parseManifest(zip.getInputStream(manifestEntry).bufferedReader().use { it.readText() })
             val names = listOfNotNull("manifest.json", manifest.adapterFile, manifest.grammarFile)
                 .map { File(it).name.lowercase() }
             if (names.distinct().size != names.size) {
-                throw CartridgeFormatException("适配器、语法和清单必须使用不同的文件名")
+                throw CartridgeFormatException(localized("适配器、语法和清单必须使用不同的文件名", "Use different file names for the adapter, grammar and manifest"))
             }
             val nonce = java.lang.Long.toHexString(System.nanoTime())
             val directory = File(destRoot, ".stage-${manifest.id}-$nonce")
             if (!directory.mkdirs() && !directory.isDirectory) {
-                throw CartridgeFormatException("无法创建卡带暂存目录")
+                throw CartridgeFormatException(localized("无法创建卡带暂存目录", "Could not create staging folder"))
             }
             try {
                 val adapter = extract(zip, manifest.adapterFile, directory)
                 val marker = sha256(adapter).take(8)
                 val unique = File(directory, "adapter-$marker-$nonce.gguf")
                 if (adapter.absolutePath != unique.absolutePath && !adapter.renameTo(unique)) {
-                    throw CartridgeFormatException("无法写入新的适配器路径")
+                    throw CartridgeFormatException(localized("无法写入新的适配器路径", "Could not write adapter file"))
                 }
                 val grammar = manifest.grammarFile?.let { extract(zip, it, directory) }
                 val rewritten = manifest.copy(adapterFile = unique.name)
@@ -174,16 +175,16 @@ object CartridgeArchive {
         val finalDir = File(destRoot, id)
         val backup = if (finalDir.exists()) {
             val holding = File(destRoot, ".backup-$id-${System.nanoTime()}")
-            if (!finalDir.renameTo(holding)) throw CartridgeFormatException("无法暂存旧卡带")
+            if (!finalDir.renameTo(holding)) throw CartridgeFormatException(localized("无法暂存旧卡带", "Could not stage existing cartridge"))
             holding
         } else {
             null
         }
         if (!staged.directory.renameTo(finalDir)) {
             if (backup != null && !backup.renameTo(finalDir)) {
-                throw CartridgeFormatException("无法恢复旧卡带")
+                throw CartridgeFormatException(localized("无法恢复旧卡带", "Could not restore previous cartridge"))
             }
-            throw CartridgeFormatException("无法提交新卡带")
+            throw CartridgeFormatException(localized("无法提交新卡带", "Could not install new cartridge"))
         }
         val installed = staged.installed
         return PromotedCartridge(
@@ -200,7 +201,7 @@ object CartridgeArchive {
         val finalDir = File(destRoot, id)
         finalDir.deleteRecursively()
         val backup = promoted.backup ?: return
-        if (!backup.renameTo(finalDir)) throw CartridgeFormatException("无法恢复旧卡带")
+        if (!backup.renameTo(finalDir)) throw CartridgeFormatException(localized("无法恢复旧卡带", "Could not restore previous cartridge"))
     }
 
     internal fun discardStaged(staged: StagedCartridge) {
@@ -216,7 +217,7 @@ object CartridgeArchive {
         val adapter = File(directory, File(manifest.adapterFile).name)
         val grammar = manifest.grammarFile?.let { File(directory, File(it).name) }
         if (!adapter.isFile || (grammar != null && !grammar.isFile)) {
-            throw CartridgeFormatException("卡带暂存内容不完整")
+            throw CartridgeFormatException(localized("卡带暂存内容不完整", "Incomplete cartridge contents"))
         }
         return InstalledCartridge(manifest, adapter.absolutePath, grammar?.absolutePath)
     }
@@ -253,9 +254,9 @@ object CartridgeArchive {
     }
 
     private fun extract(zip: ZipFile, name: String, dest: File): File {
-        val entry = zip.find(name) ?: throw CartridgeFormatException("卡带里没有 $name")
+        val entry = zip.find(name) ?: throw CartridgeFormatException(localized("卡带里没有 $name", "Missing $name in cartridge"))
         if (entry.isDirectory) {
-            throw CartridgeFormatException("$name 不是文件")
+            throw CartridgeFormatException(localized("$name 不是文件", "$name is not a file"))
         }
         val out = File(dest, File(name).name)
         zip.getInputStream(entry).use { input ->
@@ -281,7 +282,7 @@ fun sha256(file: File): String {
 internal fun safeRelativePath(raw: String): String {
     val name = raw.replace('\\', '/').trim().removePrefix("./")
     if (name.isEmpty() || name.startsWith("/") || name.contains("..") || name.contains(':')) {
-        throw CartridgeFormatException("非法路径: $raw")
+        throw CartridgeFormatException(localized("非法路径: $raw", "Invalid path $raw"))
     }
     return name
 }
@@ -297,15 +298,15 @@ private fun entryName(raw: String): String = try {
 
 private fun requireId(id: String) {
     if (id == "." || id == "..") {
-        throw CartridgeFormatException("id 不能使用保留的目录名")
+        throw CartridgeFormatException(localized("id 不能使用保留的目录名", "Reserved cartridge ID"))
     }
     if (!id.matches(Regex("[A-Za-z0-9._-]{1,64}"))) {
-        throw CartridgeFormatException("id 只能包含字母、数字、点、下划线和短横线")
+        throw CartridgeFormatException(localized("id 只能包含字母、数字、点、下划线和短横线", "Use letters, digits, periods, underscores and hyphens for the ID"))
     }
 }
 
 private fun JsonObject.requiredString(name: String): String =
-    optionalString(name) ?: throw CartridgeFormatException("manifest 缺少 $name")
+    optionalString(name) ?: throw CartridgeFormatException(localized("manifest 缺少 $name", "Missing $name in manifest"))
 
 private fun JsonObject.optionalString(name: String): String? {
     val value = this[name] ?: return null
@@ -314,10 +315,10 @@ private fun JsonObject.optionalString(name: String): String? {
 }
 
 private fun JsonObject.obj(name: String): JsonObject =
-    this[name]?.jsonObject ?: throw CartridgeFormatException("manifest 缺少 $name")
+    this[name]?.jsonObject ?: throw CartridgeFormatException(localized("manifest 缺少 $name", "Missing $name in manifest"))
 
 private fun JsonObject.requiredFloat(name: String): Float {
-    val primitive = this[name] as? JsonPrimitive ?: throw CartridgeFormatException("manifest 缺少 $name")
+    val primitive = this[name] as? JsonPrimitive ?: throw CartridgeFormatException(localized("manifest 缺少 $name", "Missing $name in manifest"))
     return primitive.content.toFloatOrNull()
-        ?: throw CartridgeFormatException("$name 不是数字")
+        ?: throw CartridgeFormatException(localized("$name 不是数字", "Expected a number for $name"))
 }

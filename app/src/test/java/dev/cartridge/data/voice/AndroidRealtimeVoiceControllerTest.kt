@@ -1,13 +1,17 @@
 package dev.cartridge.data.voice
 
 import android.speech.SpeechRecognizer
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class AndroidRealtimeVoiceControllerTest {
+    @get:Rule val language = dev.cartridge.ChineseLocaleRule()
+
     private val asr = FakeAsr()
     private val tts = FakeTts()
     private val llm = FakeLlm()
@@ -138,6 +142,18 @@ class AndroidRealtimeVoiceControllerTest {
         assertFalse(controller.downloadLanguagePack())
         assertEquals(VoiceSessionState.READY, controller.session.value)
         assertTrue(controller.presentation.value.actions.contains(VoiceAction.OPEN_VOICE_SETTINGS))
+    }
+
+    @Test fun englishVoiceInstructionsFollowTheInterfaceLocale() {
+        Locale.setDefault(Locale.US)
+        permission = false
+        controller.startListening()
+        assertEquals("Allow microphone access to start listening.", controller.presentation.value.error)
+        assertTrue(controller.downloadLanguagePack())
+        assertEquals(
+            "Downloading the speech pack. Tap the microphone again when it finishes.",
+            controller.presentation.value.error,
+        )
     }
 
     @Test fun playbackFailureOffersTtsSettings() {

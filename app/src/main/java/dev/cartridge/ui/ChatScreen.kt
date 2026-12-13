@@ -21,10 +21,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.cartridge.R
 import dev.cartridge.data.catalog.ArtifactType
 import dev.cartridge.data.catalog.MirrorPreference
 import dev.cartridge.data.voice.RealtimeVoiceController
@@ -168,12 +170,13 @@ fun ChatScreen(
                         }
                     val strip = cartridgeBar(
                         modelReady = state.modelReady,
+                        emptyLabel = stringResource(R.string.ui_cartridges),
                         mountedName = mounted?.let {
                             displayName(state.names[it.manifest.id].orEmpty(), it.manifest.name)
                         },
                     )
                     TitleBar(
-                        capsuleLabel = modelCapsuleLabel(state.modelReady, state.modelLabel),
+                        capsuleLabel = modelCapsuleLabel(state.modelReady, state.modelLabel, stringResource(R.string.ui_models)),
                         modalityBadge = if (mathPage) "MATH" else badge,
                         cartridgeLabel = strip.label.takeIf { strip.visible },
                         onCartridge = { cartridgeOpen = true },
@@ -230,7 +233,7 @@ fun ChatScreen(
                             onStop,
                             onPickImage,
                             onClearImage,
-                            placeholder = if (mathPage) "输入题目或追问解题步骤" else "输入消息",
+                            placeholder = stringResource(if (mathPage) R.string.ui_ask_math else R.string.ui_message),
                             imageEnabled = showsImageCapture(state.modelProfile),
                         )
                     }
@@ -275,16 +278,19 @@ fun ChatScreen(
             if (cartridgeOpen) {
                 CartridgePickerSheet(
                     cartridges = state.cartridges,
+                    modelSha = state.modelSha256,
                     names = state.names,
                     mountedId = state.mountedId,
                     busy = state.busy || state.generating,
                     onDismiss = { cartridgeOpen = false },
                     onMount = {
                         voice.stop()
+                        cartridgeOpen = false
                         onMount(it)
                     },
                     onEject = {
                         voice.stop()
+                        cartridgeOpen = false
                         onEject()
                     },
                     onDelete = onDeleteCartridge,

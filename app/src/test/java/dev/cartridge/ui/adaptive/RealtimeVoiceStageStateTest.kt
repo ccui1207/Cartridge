@@ -1,5 +1,7 @@
 package dev.cartridge.ui.adaptive
 
+import dev.cartridge.R
+import dev.cartridge.data.voice.SpeechSource
 import dev.cartridge.data.voice.VoiceAction
 import dev.cartridge.data.voice.VoiceSessionState
 import dev.cartridge.ui.ChatMessage
@@ -33,18 +35,18 @@ class RealtimeVoiceStageStateTest {
 
     @Test
     fun everyGuidanceActionHasALabel() {
-        assertEquals("下载语音包", voiceActionLabel(VoiceAction.DOWNLOAD_LANGUAGE_PACK))
-        assertEquals("改用英文识别", voiceActionLabel(VoiceAction.USE_ENGLISH))
-        assertEquals("系统语音设置", voiceActionLabel(VoiceAction.OPEN_VOICE_SETTINGS))
-        assertEquals("系统播报设置", voiceActionLabel(VoiceAction.OPEN_TTS_SETTINGS))
+        assertEquals(R.string.ui_voice_download, voiceActionLabel(VoiceAction.DOWNLOAD_LANGUAGE_PACK))
+        assertEquals(R.string.ui_voice_english, voiceActionLabel(VoiceAction.USE_ENGLISH))
+        assertEquals(R.string.ui_voice_input_settings, voiceActionLabel(VoiceAction.OPEN_VOICE_SETTINGS))
+        assertEquals(R.string.ui_voice_tts_settings, voiceActionLabel(VoiceAction.OPEN_TTS_SETTINGS))
     }
 
     @Test
     fun sourceLabelStaysHonestAndCaptionsDoNotInventPartials() {
-        assertEquals("未接入", voiceSourceLabel(null, audioAttached = false))
-        assertEquals("", voiceSourceLabel(null, audioAttached = true))
-        assertEquals("ON-DEVICE", voiceSourceLabel("ON-DEVICE", audioAttached = true))
-        assertEquals("SYSTEM ASR", voiceSourceLabel("SYSTEM ASR", audioAttached = false))
+        assertEquals(R.string.ui_voice_unavailable, voiceSourceLabel(null, audioAttached = false))
+        assertEquals(null, voiceSourceLabel(null, audioAttached = true))
+        assertEquals(R.string.ui_voice_local, voiceSourceLabel(SpeechSource.ON_DEVICE, audioAttached = true))
+        assertEquals(R.string.ui_voice_system, voiceSourceLabel(SpeechSource.SYSTEM, audioAttached = false))
         val lines = voiceCaptionLines(
             listOf(ChatMessage("user", "你好"), ChatMessage("assistant", "在")),
             partial = "   ",

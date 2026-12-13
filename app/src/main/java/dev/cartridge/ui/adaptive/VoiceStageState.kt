@@ -1,5 +1,8 @@
 package dev.cartridge.ui.adaptive
 
+import androidx.annotation.StringRes
+import dev.cartridge.R
+import dev.cartridge.data.voice.SpeechSource
 import dev.cartridge.data.voice.VoiceAction
 import dev.cartridge.data.voice.VoiceSessionState
 import dev.cartridge.ui.ChatMessage
@@ -30,11 +33,12 @@ internal fun voiceGuidanceVisible(audioAttached: Boolean, actions: List<VoiceAct
     !audioAttached || actions.isNotEmpty()
 
 /** Button label for a follow-up the voice stage can offer. */
-internal fun voiceActionLabel(action: VoiceAction): String = when (action) {
-    VoiceAction.DOWNLOAD_LANGUAGE_PACK -> "下载语音包"
-    VoiceAction.USE_ENGLISH -> "改用英文识别"
-    VoiceAction.OPEN_VOICE_SETTINGS -> "系统语音设置"
-    VoiceAction.OPEN_TTS_SETTINGS -> "系统播报设置"
+@StringRes
+internal fun voiceActionLabel(action: VoiceAction): Int = when (action) {
+    VoiceAction.DOWNLOAD_LANGUAGE_PACK -> R.string.ui_voice_download
+    VoiceAction.USE_ENGLISH -> R.string.ui_voice_english
+    VoiceAction.OPEN_VOICE_SETTINGS -> R.string.ui_voice_input_settings
+    VoiceAction.OPEN_TTS_SETTINGS -> R.string.ui_voice_tts_settings
 }
 
 internal fun voiceStageFocus(captionsOpen: Boolean, guidanceVisible: Boolean): VoiceStageFocus = when {
@@ -43,14 +47,12 @@ internal fun voiceStageFocus(captionsOpen: Boolean, guidanceVisible: Boolean): V
     else -> VoiceStageFocus.STAGE
 }
 
-/**
- * Real ASR labels only. [sourceLabel] is `SpeechSource.label` when the engine has reported one.
- * An attached engine that has not reported a source yet stays blank. No engine is 未接入.
- */
-internal fun voiceSourceLabel(sourceLabel: String?, audioAttached: Boolean): String = when {
-    !sourceLabel.isNullOrBlank() -> sourceLabel
-    audioAttached -> ""
-    else -> "未接入"
+/** Until Android reports the recognizer, do not claim that it works offline. */
+@StringRes
+internal fun voiceSourceLabel(source: SpeechSource?, audioAttached: Boolean): Int? = when (source) {
+    SpeechSource.ON_DEVICE -> R.string.ui_voice_local
+    SpeechSource.SYSTEM -> R.string.ui_voice_system
+    null -> if (audioAttached) null else R.string.ui_voice_unavailable
 }
 
 /** Chat transcript plus a real partial. Blank partials are omitted. */

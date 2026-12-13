@@ -1,5 +1,6 @@
 package dev.cartridge.data.catalog
 
+import dev.cartridge.localized
 import dev.cartridge.cartridge.sha256
 import java.io.File
 
@@ -142,12 +143,12 @@ internal fun capabilityStatusText(
     plan: DependencyPlan?,
     active: Boolean,
 ): String {
-    if (capability.availability == ArtifactAvailability.COMING_SOON) return "即将推出"
-    if (active) return "使用中"
+    if (capability.availability == ArtifactAvailability.COMING_SOON) return localized("即将推出", "Coming soon")
+    if (active) return localized("使用中", "Active")
     return when (plan?.status) {
-        CapabilityInstallStatus.INSTALLED -> "已就绪"
-        CapabilityInstallStatus.PARTIAL_REUSE -> "复用已有基座，仅下 ${dev.cartridge.data.formatBytes(plan.totalDownloadBytes)}"
-        CapabilityInstallStatus.NOT_INSTALLED, null -> "需下载 ${dev.cartridge.data.formatBytes(plan?.totalDownloadBytes ?: 0L)}"
+        CapabilityInstallStatus.INSTALLED -> localized("已就绪", "Ready")
+        CapabilityInstallStatus.PARTIAL_REUSE -> localized("复用已有基座，仅下 ${dev.cartridge.data.formatBytes(plan.totalDownloadBytes)}", "Reuse base · ${dev.cartridge.data.formatBytes(plan.totalDownloadBytes)} download")
+        CapabilityInstallStatus.NOT_INSTALLED, null -> localized("需下载 ${dev.cartridge.data.formatBytes(plan?.totalDownloadBytes ?: 0L)}", "Download ${dev.cartridge.data.formatBytes(plan?.totalDownloadBytes ?: 0L)}")
     }
 }
 

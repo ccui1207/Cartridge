@@ -13,6 +13,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.annotation.RequiresApi
+import dev.cartridge.localized
 import java.util.Locale
 
 class AndroidSpeechInputEngine(context: Context) : SpeechInputEngine {
@@ -60,7 +61,10 @@ class AndroidSpeechInputEngine(context: Context) : SpeechInputEngine {
             } else {
                 if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                     listener.onError(
-                        SpeechInputError("设备未提供可用的语音识别服务", listOf(VoiceAction.OPEN_VOICE_SETTINGS)),
+                        SpeechInputError(
+                            localized("设备未提供可用的语音识别服务", "No speech recognition service is available on this device."),
+                            listOf(VoiceAction.OPEN_VOICE_SETTINGS),
+                        ),
                     )
                     return
                 }
@@ -109,17 +113,20 @@ class AndroidSpeechInputEngine(context: Context) : SpeechInputEngine {
             current.startListening(request(language, onDevice))
         } catch (_: SecurityException) {
             releaseRecognizer()
-            listener.onError(SpeechInputError("请授权麦克风后开始聆听"))
+            listener.onError(SpeechInputError(microphonePermissionMessage()))
         } catch (_: RuntimeException) {
             releaseRecognizer()
             if (onDevice && hasNetwork(context)) {
                 startRecognition(listener, language, onDevice = false)
             } else if (!onDevice) {
-                listener.onError(SpeechInputError("无法启动系统语音识别，请重试"))
+                listener.onError(SpeechInputError(localized("无法启动系统语音识别，请重试", "Could not start speech recognition. Try again.")))
             } else {
                 listener.onError(
                     SpeechInputError(
-                        "无法启动离线语音识别。可以改用英文识别，或在系统语音设置中检查语音包。",
+                        localized(
+                            "无法启动离线语音识别。可以改用英文识别，或在系统语音设置中检查语音包。",
+                            "Offline recognition could not start. Try English or check the language packs in system voice settings.",
+                        ),
                         listOf(VoiceAction.USE_ENGLISH, VoiceAction.OPEN_VOICE_SETTINGS),
                     ),
                 )
@@ -129,11 +136,17 @@ class AndroidSpeechInputEngine(context: Context) : SpeechInputEngine {
 
     private fun offlineUnavailableError(language: String, englishLikelyMissing: Boolean): SpeechInputError =
         SpeechInputError(
-            "系统没有${languageLabel(language)}离线语音包，网络识别也不可用。" +
+            localized(
+                "系统没有${languageLabel(language)}离线语音包，网络识别也不可用。",
+                "No offline speech pack for ${languageLabel(language)}. Online recognition is also unavailable. ",
+            ) +
                 if (englishLikelyMissing) {
-                    "可以改用英文识别，或在系统语音设置中检查语音包。"
+                    localized(
+                        "可以改用英文识别，或在系统语音设置中检查语音包。",
+                        "Try English or check the language packs in system voice settings.",
+                    )
                 } else {
-                    "请在系统语音设置中检查语言包。"
+                    localized("请在系统语音设置中检查语言包。", "Check the language packs in system voice settings.")
                 },
             if (englishLikelyMissing) {
                 listOf(VoiceAction.USE_ENGLISH, VoiceAction.OPEN_VOICE_SETTINGS)
@@ -211,19 +224,28 @@ internal fun languagePackGuidance(
     networkAvailable: Boolean,
 ): SpeechInputError? = when (error) {
     SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> SpeechInputError(
-        "${languageLabel(language)}离线语音包还没下载，下载后即可离线识别。",
+        localized(
+            "${languageLabel(language)}离线语音包还没下载，下载后即可离线识别。",
+            "Download the speech pack for ${languageLabel(language)} to use recognition offline.",
+        ),
         listOf(VoiceAction.DOWNLOAD_LANGUAGE_PACK, VoiceAction.OPEN_VOICE_SETTINGS),
     )
     SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
     SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> when {
         !isEnglishTag(language) -> SpeechInputError(
-            "系统没有${languageLabel(language)}离线语音包。" +
-                "可以改用英文识别，或在系统语音设置中检查语音包。",
+            localized("系统没有${languageLabel(language)}离线语音包。", "No offline speech pack for ${languageLabel(language)}. ") +
+                localized(
+                    "可以改用英文识别，或在系统语音设置中检查语音包。",
+                    "Try English or check the language packs in system voice settings.",
+                ),
             listOf(VoiceAction.USE_ENGLISH, VoiceAction.OPEN_VOICE_SETTINGS),
         )
         networkAvailable -> null
         else -> SpeechInputError(
-            "当前没有可用的语音识别，网络也不可用。请在系统语音设置中检查语言包，或改用文字输入。",
+            localized(
+                "当前没有可用的语音识别，网络也不可用。请在系统语音设置中检查语言包，或改用文字输入。",
+                "Speech recognition and the network are unavailable. Check the language packs in system voice settings or type your message.",
+            ),
             listOf(VoiceAction.OPEN_VOICE_SETTINGS),
         )
     }
@@ -233,9 +255,9 @@ internal fun languagePackGuidance(
 internal fun isEnglishTag(tag: String): Boolean = primarySubtag(tag) == "en"
 
 internal fun languageLabel(tag: String): String = when {
-    isEnglishTag(tag) -> "英文"
-    primarySubtag(tag) == "zh" -> "中文"
-    else -> "当前语言"
+    isEnglishTag(tag) -> localized("英文", "English")
+    primarySubtag(tag) == "zh" -> localized("中文", "Chinese")
+    else -> localized("当前语言", "the selected language")
 }
 
 private fun primarySubtag(tag: String): String =
@@ -248,16 +270,30 @@ internal fun hasNetwork(context: Context): Boolean {
     return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
+internal fun microphonePermissionMessage(): String =
+    localized("请授权麦克风后开始聆听", "Allow microphone access to start listening.")
+
+internal fun unclearSpeechMessage(): String =
+    localized("未听清，请重试", "Could not hear you clearly. Try again.")
+
 internal fun recognitionError(source: SpeechSource, error: Int): SpeechInputError {
     val message = when (error) {
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "请授权麦克风后开始聆听"
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "未听清，请重试"
-        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "语音识别网络不可用，请重试"
-        SpeechRecognizer.ERROR_SERVER -> "语音识别服务暂不可用"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> microphonePermissionMessage()
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> unclearSpeechMessage()
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+            localized(
+                "语音识别网络不可用，请重试",
+                "Network unavailable for speech recognition. Try again.",
+            )
+        SpeechRecognizer.ERROR_SERVER -> localized("语音识别服务暂不可用", "Speech recognition is temporarily unavailable.")
         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
-        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "当前语言的语音识别不可用"
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "语音识别服务正忙，请重试"
-        else -> "语音识别失败，请重试（$error）"
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+            localized(
+                "当前语言的语音识别不可用",
+                "Speech recognition is unavailable for this language.",
+            )
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> localized("语音识别服务正忙，请重试", "Speech recognition is busy. Try again.")
+        else -> localized("语音识别失败，请重试（$error）", "Speech recognition failed ($error). Try again.")
     }
     val actions = when (error) {
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,

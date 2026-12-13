@@ -1,24 +1,35 @@
 package dev.cartridge.ui.trial
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import dev.cartridge.R
+import dev.cartridge.data.formatBytes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], qualifiers = "zh-rCN")
 class TrialTasksTest {
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+
     @Test
     fun trialBaseIsThePublishedTextModel() {
         assertTrue(TrialTasks.baseSha256().length == 64)
         assertTrue(TrialTasks.baseBytes() > 0L)
-        assertEquals("下载 Qwen2.5-3B · 2.0 GB", TrialTasks.downloadLabel(alreadyInstalled = false))
-        assertEquals("打开 Qwen2.5-3B", TrialTasks.downloadLabel(alreadyInstalled = true))
+        assertEquals("下载 Qwen2.5-3B · 2.0 GB", context.getString(R.string.ui_download_model, formatBytes(TrialTasks.baseBytes())))
+        assertEquals("打开 Qwen2.5-3B", context.getString(R.string.ui_open_model))
     }
 
     @Test
-    fun bothTasksShareExamplesThatCanBeFilled() {
-        assertEquals(listOf("巡检记录", "交接清单"), TrialTasks.tasks.map { it.title })
+    fun olderConversationsKeepTheirLocalizedFields() {
+        assertEquals(listOf("巡检记录", "交接清单"), TrialTasks.tasks.map { context.getString(it.title) })
         TrialTasks.tasks.forEach { task ->
-            assertTrue(task.example.isNotBlank())
+            assertTrue(task.fields.all { context.getString(it.label).isNotBlank() })
         }
     }
 
@@ -26,10 +37,10 @@ class TrialTasksTest {
     fun readableFieldsAndJsonComeFromTheSameObject() {
         val task = TrialTasks.task("inspection")!!
         val text = "结果如下 {\"site\":\"A\",\"item\":\"消防栓\",\"result\":\"偏低\",\"note\":\"复检\"}"
-        assertEquals("A", readableTrialFields(task, text)?.first { it.first == "站点" }?.second)
+        assertEquals("A", readableTrialFields(task, text)?.first { context.getString(it.first) == "站点" }?.second)
         val handover = TrialTasks.task("handover")!!
         val listed = """{"shift":"夜班","pending":["两张未关闭的告警"],"owner":"李工","risk":"明早高峰前未处理"}"""
-        assertEquals("两张未关闭的告警", readableTrialFields(handover, listed)?.first { it.first == "未完成" }?.second)
+        assertEquals("两张未关闭的告警", readableTrialFields(handover, listed)?.first { context.getString(it.first) == "未完成" }?.second)
         assertTrue(trialJsonText(text)!!.contains("消防栓"))
         assertNull(readableTrialFields(task, "只有说明，没有结构"))
     }
@@ -39,7 +50,7 @@ class TrialTasksTest {
         val text = """{"site":"A","item":"消防栓","result":"偏低","note":"复检"}"""
         val task = trialTaskFor(text, null)
         assertEquals("inspection", task?.id)
-        assertEquals("A", readableTrialFields(task!!, text)?.first { it.first == "站点" }?.second)
+        assertEquals("A", readableTrialFields(task!!, text)?.first { context.getString(it.first) == "站点" }?.second)
     }
 
     @Test
@@ -50,9 +61,8 @@ class TrialTasksTest {
     }
 
     @Test
-    fun failureHintTellsTheUserToRetryTheExample() {
-        assertTrue(trialFailureHint("").contains("再试"))
-        assertTrue(trialFailureHint("生成失败").contains("示例"))
+    fun invalidJsonOffersTheOriginalReply() {
+        assertTrue(context.getString(R.string.ui_trial_invalid).contains("查看原文"))
     }
 
     @Test

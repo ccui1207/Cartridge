@@ -1,5 +1,6 @@
 package dev.cartridge.data.download
 
+import dev.cartridge.localized
 import dev.cartridge.cartridge.sha256
 import dev.cartridge.data.catalog.DownloadMirror
 import dev.cartridge.data.catalog.MirrorPreference
@@ -85,7 +86,7 @@ internal fun openFollowingRedirects(
             val next = resolveRedirect(url, raw.location)
             raw.release()
             runCatching { raw.body.close() }
-            if (next == null || hops >= limit) throw IOException("重定向过多")
+            if (next == null || hops >= limit) throw IOException(localized("重定向过多", "Too many redirects"))
             hops += 1
             url = next
             continue
@@ -155,12 +156,12 @@ internal suspend fun runDownload(
         if (isCancelled() || !currentCoroutineContext().isActive) throw CancellationException()
         transport.open(url, offset).use { stream ->
             if (stream.code == 416) {
-                if (!tmp.isFile) return failed(report, "远端不接受续传")
+                if (!tmp.isFile) return failed(report, localized("远端不接受续传", "Server does not support resuming"))
                 if (!verifySha && (stream.totalLength <= 0L || offset != stream.totalLength)) {
-                    return failed(report, "远端不接受续传")
+                    return failed(report, localized("远端不接受续传", "Server does not support resuming"))
                 }
             } else if (stream.code != 200 && stream.code != 206) {
-                return failed(report, "下载失败 HTTP ${stream.code}")
+                return failed(report, localized("下载失败 HTTP ${stream.code}", "Download failed with HTTP ${stream.code}"))
             } else {
                 if (stream.code == 200 && offset > 0L) {
                     tmp.delete()
@@ -189,30 +190,30 @@ internal suspend fun runDownload(
                     }
                 }
                 if (!verifySha && total > 0L && downloaded != total) {
-                    return failed(report, "下载内容长度不完整")
+                    return failed(report, localized("下载内容长度不完整", "Incomplete download"))
                 }
             }
         }
         if (isCancelled() || !currentCoroutineContext().isActive) throw CancellationException()
         report(DownloadStatus.Verifying)
-        if (!tmp.isFile) return failed(report, "下载内容为空")
+        if (!tmp.isFile) return failed(report, localized("下载内容为空", "Empty download"))
         if (verifySha) {
             val actual = sha256(tmp)
             if (isCancelled() || !currentCoroutineContext().isActive) throw CancellationException()
             if (!actual.equals(expectedSha256, ignoreCase = true)) {
                 tmp.delete()
                 destination.delete()
-                val error = DownloadStatus.Error("SHA-256 不匹配，已删除损坏文件")
+                val error = DownloadStatus.Error(localized("SHA-256 不匹配，已删除损坏文件", "SHA-256 mismatch. Deleted corrupted file."))
                 report(error)
                 return error
             }
         }
         if (destination.exists() && !destination.delete()) {
-            return failed(report, "无法替换已有文件")
+            return failed(report, localized("无法替换已有文件", "Could not replace file"))
         }
         if (!tmp.renameTo(destination)) {
             tmp.delete()
-            return failed(report, "无法保存文件")
+            return failed(report, localized("无法保存文件", "Could not save file"))
         }
         val done = DownloadStatus.Completed
         report(done)
@@ -220,7 +221,7 @@ internal suspend fun runDownload(
     } catch (ex: CancellationException) {
         throw ex
     } catch (ex: Exception) {
-        return failed(report, ex.message ?: "下载失败")
+        return failed(report, ex.message ?: localized("下载失败", "Download failed"))
     }
 }
 
@@ -234,6 +235,8 @@ internal fun mirrorFailureCanRetry(status: DownloadStatus): Boolean {
         message.contains("timeout", ignoreCase = true) ||
         message.contains("UnknownHost") ||
         message.contains("下载失败") ||
+        message.contains("download failed", ignoreCase = true) ||
+        message.contains("connect", ignoreCase = true) ||
         message.contains("连接")
 }
 
@@ -254,8 +257,8 @@ internal suspend fun runMirroredDownload(
     verifySha: Boolean = true,
 ): DownloadStatus {
     val ordered = orderMirrors(mirrors, preference)
-    if (ordered.isEmpty()) return failed(report, "没有可用的下载源")
-    var last: DownloadStatus = DownloadStatus.Error("没有可用的下载源")
+    if (ordered.isEmpty()) return failed(report, localized("没有可用的下载源", "No available download sources"))
+    var last: DownloadStatus = DownloadStatus.Error(localized("没有可用的下载源", "No available download sources"))
     val tmp = downloadTempFile(destination)
     for ((index, mirror) in ordered.withIndex()) {
         if (index > 0 && tmp.isFile) {

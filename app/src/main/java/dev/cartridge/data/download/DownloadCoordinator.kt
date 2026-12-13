@@ -1,5 +1,6 @@
 package dev.cartridge.data.download
 
+import dev.cartridge.localized
 import android.content.Context
 import dev.cartridge.data.catalog.Artifact
 import dev.cartridge.data.catalog.DependencyPlan
@@ -89,7 +90,7 @@ internal class DownloadCoordinator(
     fun download(id: String, destination: File, url: String, sha256: String, bytes: Long) =
         enqueue(id, null, 1) { request ->
             val mirror = when (runCatching { URI(url).host?.lowercase() }.getOrNull()) {
-                "modelscope.cn", "www.modelscope.cn" -> "魔搭"
+                "modelscope.cn", "www.modelscope.cn" -> localized("魔搭", "ModelScope")
                 "huggingface.co", "hf.co" -> "Hugging Face"
                 else -> ""
             }
@@ -172,7 +173,7 @@ internal class DownloadCoordinator(
             try {
                 startService()
             } catch (exception: RuntimeException) {
-                serviceStopped(exception.localizedMessage ?: "无法启动后台下载")
+                serviceStopped(exception.localizedMessage ?: localized("无法启动后台下载", "Could not start background download"))
             }
         }
     }
@@ -203,7 +204,7 @@ internal class DownloadCoordinator(
                 throw exception
             } catch (exception: Exception) {
                 synchronized(lock) {
-                    if (!request.cancelled) fail(request, exception.localizedMessage ?: "下载失败")
+                    if (!request.cancelled) fail(request, exception.localizedMessage ?: localized("下载失败", "Download failed"))
                 }
             }
         }

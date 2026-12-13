@@ -32,11 +32,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.cartridge.R
 import dev.cartridge.ui.ChatUiState
 import dev.cartridge.ui.theme.Capsule
 import dev.cartridge.ui.theme.CardShape
@@ -52,7 +54,7 @@ internal fun Composer(
     onPickImage: () -> Unit,
     onClearImage: () -> Unit,
     imageEnabled: Boolean = false,
-    placeholder: String = "输入消息",
+    placeholder: String = stringResource(R.string.ui_message),
 ) {
     val colors = cartridgeColors()
     val canSend = (state.draft.isNotBlank() || state.pendingImage != null) && !state.busy
@@ -79,18 +81,19 @@ internal fun Composer(
                         Modifier.size(16.dp).background(colors.inverse, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Close, contentDescription = "移除图片", tint = colors.onInverse, modifier = Modifier.size(11.dp))
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.ui_remove_image), tint = colors.onInverse, modifier = Modifier.size(11.dp))
                     }
                 }
             }
         }
         Row(verticalAlignment = Alignment.Bottom) {
             if (imageEnabled) {
+                val imageLabel = stringResource(R.string.ui_pick_image)
                 Box(
                     modifier = Modifier
                         .padding(bottom = 2.dp)
                         .size(48.dp)
-                        .semantics { contentDescription = "相册或拍照" }
+                        .semantics { contentDescription = imageLabel }
                         .clickable(enabled = !state.busy && !state.generating, onClick = onPickImage),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -113,6 +116,7 @@ internal fun Composer(
                     }
                 },
             )
+            val actionLabel = stringResource(if (state.generating) R.string.ui_stop else R.string.ui_send)
             val actionEnabled = state.generating || canSend
             val actionShape = if (state.generating) RoundedCornerShape(8.dp) else CircleShape
             Box(
@@ -123,7 +127,7 @@ internal fun Composer(
                         if (actionEnabled) colors.inverse else colors.inverse.copy(alpha = 0.28f),
                         actionShape,
                     )
-                    .semantics { contentDescription = if (state.generating) "停止" else "发送" }
+                    .semantics { contentDescription = actionLabel }
                     .clickable(enabled = actionEnabled, onClick = { if (state.generating) onStop() else onSend() }),
                 contentAlignment = Alignment.Center,
             ) {

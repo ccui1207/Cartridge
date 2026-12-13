@@ -1,5 +1,6 @@
 package dev.cartridge.data.catalog
 
+import dev.cartridge.localized
 import dev.cartridge.data.modality.ModelModality
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -56,8 +57,8 @@ internal class RemoteRepoResolver(
         val json = try {
             Json.parseToJsonElement(response.body) as? JsonObject
         } catch (e: SerializationException) {
-            throw IOException("无法读取${mirrorLabel(link.source)}的仓库文件列表。", e)
-        } ?: throw IOException("无法读取${mirrorLabel(link.source)}的仓库文件列表。")
+            throw IOException(localized("无法读取${mirrorLabel(link.source)}的仓库文件列表。", "Could not read files from ${mirrorLabel(link.source)}."), e)
+        } ?: throw IOException(localized("无法读取${mirrorLabel(link.source)}的仓库文件列表。", "Could not read files from ${mirrorLabel(link.source)}."))
 
         val files = when (link.source) {
             MirrorSource.HUGGINGFACE -> json["siblings"] as? JsonArray
@@ -66,7 +67,7 @@ internal class RemoteRepoResolver(
             } else {
                 null
             }
-        } ?: throw IOException("无法获取${mirrorLabel(link.source)}的仓库文件列表，请检查仓库是否公开。")
+        } ?: throw IOException(localized("无法获取${mirrorLabel(link.source)}的仓库文件列表，请检查仓库是否公开。", "Check that the repository on ${mirrorLabel(link.source)} is public."))
 
         // Keep the Hugging Face download URL tied to the metadata's commit when available.
         val downloadLink = if (link.source == MirrorSource.HUGGINGFACE) {
@@ -83,7 +84,7 @@ internal class RemoteRepoResolver(
             val companion = if (isSplitGguf(base.fileName)) null else companionFor(base, availableProjectors)
             RemoteModelOption(base, companion)
         }
-        if (options.isEmpty()) throw IOException("仓库里没有找到可导入的 GGUF 主模型。")
+        if (options.isEmpty()) throw IOException(localized("仓库里没有找到可导入的 GGUF 主模型。", "No supported GGUF models found."))
 
         return RemoteRepoResult(link.source, link.repo, isDirectLink = false, models = options)
     }
@@ -121,22 +122,22 @@ internal class RemoteRepoResolver(
             if (size > 0L) return FileMetadata(size, sha)
             url = target
         }
-        throw IOException("文件链接重定向次数过多。")
+        throw IOException(localized("文件链接重定向次数过多。", "Too many redirects."))
     }
 
     private fun fetch(link: RemoteLocation, method: String, url: String): RemoteRepoResponse = try {
         request(method, url)
     } catch (e: IOException) {
         val message = when (link.source) {
-            MirrorSource.HUGGINGFACE -> "无法连接 Hugging Face，请检查当前网络，或改用魔搭（ModelScope）仓库链接导入。"
-            MirrorSource.MODELSCOPE -> "无法连接魔搭，请检查网络后重试。"
+            MirrorSource.HUGGINGFACE -> localized("无法连接 Hugging Face，请检查当前网络，或改用魔搭（ModelScope）仓库链接导入。", "Cannot reach Hugging Face. Check your network or try a ModelScope link.")
+            MirrorSource.MODELSCOPE -> localized("无法连接魔搭，请检查网络后重试。", "Cannot reach ModelScope. Check your network and retry.")
         }
         throw IOException(message, e)
     }
 
     private fun checkResponse(source: MirrorSource, code: Int) {
         if (code !in 200..299) {
-            throw IOException("${mirrorLabel(source)}返回 HTTP $code，请检查链接和公开访问权限。")
+            throw IOException(localized("${mirrorLabel(source)}返回 HTTP $code，请检查链接和公开访问权限。", "${mirrorLabel(source)} returned HTTP $code. Check the URL and public access."))
         }
     }
 }
@@ -177,24 +178,24 @@ private fun parseRemoteLocation(raw: String): RemoteLocation {
     }
 
     val uri = runCatching { URI(input) }.getOrNull()
-    require(uri != null && uri.isAbsolute) { "请输入魔搭或 Hugging Face 仓库链接、GGUF 直链或 owner/repo。" }
+    require(uri != null && uri.isAbsolute) { localized("请输入魔搭或 Hugging Face 仓库链接、GGUF 直链或 owner/repo。", "Enter a ModelScope or Hugging Face link, a GGUF download URL or owner/repo.") }
     val source = when (uri.host?.lowercase()) {
         "huggingface.co" -> MirrorSource.HUGGINGFACE
         "modelscope.cn", "www.modelscope.cn" -> MirrorSource.MODELSCOPE
-        else -> throw IllegalArgumentException("不支持该域名，仅接受 modelscope.cn、www.modelscope.cn 和 huggingface.co。")
+        else -> throw IllegalArgumentException(localized("不支持该域名，仅接受 modelscope.cn、www.modelscope.cn 和 huggingface.co。", "Unsupported domain. Use modelscope.cn, www.modelscope.cn or huggingface.co."))
     }
-    require(isSafeHttps(uri)) { "请使用标准 HTTPS 链接。" }
+    require(isSafeHttps(uri)) { localized("请使用标准 HTTPS 链接。", "Use a standard HTTPS link.") }
 
     val segments = uri.rawPath.orEmpty().trim('/').split('/').map { URI("/$it").path.removePrefix("/") }
-    require(segments.all(::isSafePathSegment)) { "链接包含无效的路径。" }
+    require(segments.all(::isSafePathSegment)) { localized("链接包含无效的路径。", "Invalid URL path.") }
     val ids = when (source) {
         MirrorSource.HUGGINGFACE -> segments
         MirrorSource.MODELSCOPE -> {
-            require(segments.firstOrNull() == "models") { "魔搭模型链接应以 /models/ 开头。" }
+            require(segments.firstOrNull() == "models") { localized("魔搭模型链接应以 /models/ 开头。", "ModelScope paths must begin with /models/.") }
             segments.drop(1)
         }
     }
-    require(ids.size >= 2 && ids.take(2).all(REPO_SEGMENT::matches)) { "链接缺少有效的 owner/repo。" }
+    require(ids.size >= 2 && ids.take(2).all(REPO_SEGMENT::matches)) { localized("链接缺少有效的 owner/repo。", "Invalid or missing owner/repo.") }
     val repo = ids.take(2).joinToString("/")
     val route = ids.drop(2)
     val defaultRevision = if (source == MirrorSource.HUGGINGFACE) "main" else "master"
@@ -211,7 +212,7 @@ private fun parseRemoteLocation(raw: String): RemoteLocation {
         else -> 0
     }
     require(filePrefixSize > 0 && route.size >= filePrefixSize + 2 && route.last().endsWith(".gguf", ignoreCase = true)) {
-        "请输入有效的模型仓库链接或 .gguf 文件直链。"
+        localized("请输入有效的模型仓库链接或 .gguf 文件直链。", "Enter a valid repository or .gguf URL.")
     }
     return RemoteLocation(source, repo, route[filePrefixSize], route.drop(filePrefixSize + 1).joinToString("/"), uri.rawQuery)
 }
@@ -277,7 +278,7 @@ private fun redirectTarget(current: String, location: String?, source: MirrorSou
         MirrorSource.HUGGINGFACE -> host == "huggingface.co" || host.endsWith(".huggingface.co") || host.endsWith(".hf.co")
         MirrorSource.MODELSCOPE -> host == "modelscope.cn" || host.endsWith(".modelscope.cn") || MODELSCOPE_STORAGE.matches(host)
     }
-    if (uri == null || !isSafeHttps(uri) || !trustedHost) throw IOException("文件链接重定向到了不受支持的地址。")
+    if (uri == null || !isSafeHttps(uri) || !trustedHost) throw IOException(localized("文件链接重定向到了不受支持的地址。", "The download redirected to an unsupported address."))
     return uri.toASCIIString()
 }
 

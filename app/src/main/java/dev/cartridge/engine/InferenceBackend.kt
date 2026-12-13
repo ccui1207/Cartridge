@@ -1,5 +1,6 @@
 package dev.cartridge.engine
 
+import dev.cartridge.localized
 enum class InferenceBackend(val wire: String, val shortLabel: String, val nativeId: Int) {
     CPU("CPU", "CPU", 0),
     VULKAN("VULKAN", "VK", 1),
@@ -17,7 +18,7 @@ data class BackendBoot(
     val notice: String?,
 )
 
-const val VulkanFallbackNotice = "检测到 Vulkan 驱动异常，已自动回退至 CPU 模式"
+val VulkanFallbackNotice: String get() = localized("检测到 Vulkan 驱动异常，已自动回退至 CPU 模式", "Vulkan driver error. Switched back to CPU.")
 
 /**
  * A pending flag left behind means the last Vulkan load died inside the driver.

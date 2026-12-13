@@ -12,6 +12,8 @@ local.properties
 *.gguf
 *.safetensors
 *.cartridge
+!app/src/main/assets/cartridges/issue-triage.cartridge
+!app/src/main/assets/cartridges/sentiment.cartridge
 *.apk
 *.aab
 

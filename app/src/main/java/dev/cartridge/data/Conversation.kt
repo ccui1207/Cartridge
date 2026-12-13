@@ -1,5 +1,6 @@
 package dev.cartridge.data
 
+import dev.cartridge.localized
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
@@ -10,6 +11,7 @@ import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
@@ -19,6 +21,7 @@ data class SessionEntity(
     val title: String,
     @ColumnInfo(name = "cartridge_id") val cartridgeId: String?,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "model_sha256") val modelSha256: String? = null,
 )
 
 @Entity(
@@ -46,11 +49,18 @@ data class MessageEntity(
 
 @Dao
 interface ConversationDao {
-    @Query("SELECT * FROM sessions ORDER BY updated_at DESC")
+    @Query("SELECT * FROM sessions ORDER BY updated_at DESC, id DESC")
     suspend fun listSessions(): List<SessionEntity>
 
-    @Query("SELECT * FROM sessions ORDER BY updated_at DESC LIMIT 1")
+    @Query("SELECT * FROM sessions ORDER BY updated_at DESC, id DESC LIMIT 1")
     suspend fun latestSession(): SessionEntity?
+
+    @Query("""
+        SELECT * FROM sessions
+        WHERE model_sha256 = :modelSha256 COLLATE NOCASE AND cartridge_id IS :cartridgeId
+        ORDER BY updated_at DESC, id DESC LIMIT 1
+    """)
+    suspend fun latestForModel(modelSha256: String, cartridgeId: String?): SessionEntity?
 
     @Query("SELECT * FROM sessions WHERE id = :id")
     suspend fun session(id: Long): SessionEntity?
@@ -73,19 +83,42 @@ interface ConversationDao {
     @Insert
     suspend fun insertMessage(message: MessageEntity): Long
 
-    @androidx.room.Transaction
-    suspend fun beginTurn(user: MessageEntity): Long {
-        insertMessage(user)
-        val assistantId = insertMessage(user.copy(role = "assistant", content = "", imagePath = null, createdAt = user.createdAt + 1))
-        touch(user.sessionId, user.createdAt)
-        return assistantId
+    // Pre-v4 conversations have no reliable base identity. Bind them only on the first new turn.
+    @Query("""
+        UPDATE sessions SET model_sha256 = :modelSha256, updated_at = :updatedAt
+        WHERE id = :id AND (model_sha256 IS NULL OR model_sha256 = :modelSha256 COLLATE NOCASE)
+        AND cartridge_id IS :cartridgeId
+    """)
+    suspend fun bindAndTouch(id: Long, modelSha256: String, cartridgeId: String?, updatedAt: Long): Int
+
+    @Transaction
+    suspend fun beginTurn(user: MessageEntity, modelSha256: String, cartridgeId: String?): TurnIds {
+        val now = user.createdAt
+        val sessionId = if (user.sessionId == 0L) {
+            insertSession(SessionEntity(
+                title = user.content.trim().take(20).ifEmpty { localized("图片", "Image") },
+                cartridgeId = cartridgeId,
+                updatedAt = now,
+                modelSha256 = modelSha256,
+            ))
+        } else {
+            check(bindAndTouch(user.sessionId, modelSha256, cartridgeId, now) == 1) { localized("会话与当前模型或卡带不匹配", "Conversation belongs to a different model or cartridge") }
+            user.sessionId
+        }
+        insertMessage(user.copy(sessionId = sessionId))
+        val assistantId = insertMessage(MessageEntity(
+            sessionId = sessionId, role = "assistant", content = "", imagePath = null, createdAt = now + 1,
+        ))
+        return TurnIds(sessionId, assistantId)
     }
 
     @Query("UPDATE messages SET content = :content, sources_json = :sourcesJson WHERE id = :id")
     suspend fun updateContent(id: Long, content: String, sourcesJson: String?)
 }
 
-@Database(entities = [SessionEntity::class, MessageEntity::class], version = 3, exportSchema = false)
+data class TurnIds(val sessionId: Long, val assistantId: Long)
+
+@Database(entities = [SessionEntity::class, MessageEntity::class], version = 4, exportSchema = false)
 abstract class CartridgeDatabase : RoomDatabase() {
     abstract fun conversations(): ConversationDao
 }
@@ -99,5 +132,11 @@ internal val MIGRATION_1_2 = object : Migration(1, 2) {
 internal val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE messages ADD COLUMN trial_task_id TEXT")
+    }
+}
+
+internal val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE sessions ADD COLUMN model_sha256 TEXT")
     }
 }

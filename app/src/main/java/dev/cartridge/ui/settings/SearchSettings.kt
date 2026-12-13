@@ -1,5 +1,7 @@
 package dev.cartridge.ui.settings
 
+import androidx.compose.ui.res.stringResource
+import dev.cartridge.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,14 +71,14 @@ internal fun SearchSettings(
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "WEB SEARCH",
+                stringResource(R.string.hub_search_header),
                 color = colors.ink,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
                 letterSpacing = 0.6.sp,
             )
             Text(
-                "在对话前联网检索实时信息",
+                stringResource(R.string.hub_search),
                 color = colors.muted,
                 fontSize = 13.sp,
             )
@@ -85,7 +87,7 @@ internal fun SearchSettings(
             Box(Modifier.size(6.dp).background(colors.signal, CircleShape))
         }
         Text(
-            if (webSearchOn) "开" else "关",
+            if (webSearchOn) stringResource(R.string.hub_on) else stringResource(R.string.hub_disabled),
             color = colors.muted,
             fontFamily = FontFamily.Monospace,
             fontSize = 12.sp,
@@ -153,7 +155,7 @@ internal fun SearchSettings(
             }
         }
         CompactAction(
-            label = if (saved) "已保存" else "保存",
+            label = if (saved) stringResource(R.string.hub_saved) else stringResource(R.string.hub_save),
             enabled = !state.busy,
             inverse = true,
             onClick = {

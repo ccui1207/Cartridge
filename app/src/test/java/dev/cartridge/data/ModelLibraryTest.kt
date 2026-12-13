@@ -3,9 +3,13 @@ package dev.cartridge.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ModelLibraryTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     private fun sha(seed: Char): String = seed.toString().repeat(64)
 
     private fun model(
@@ -120,6 +124,44 @@ class ModelLibraryTest {
         assertNull(updated[0].lastCartridgeId)
         assertEquals("summary", updated[1].lastCartridgeId)
         assertNull(withCartridge(listOf(a), sha('c'), "x").single().lastCartridgeId)
+    }
+
+    @Test
+    fun projectionAndCartridgeBindingsSurviveLibraryRoundTripsIndependently() {
+        val legacy = decodeModels("""[{"sha256":"${sha('a')}","path":"/models/a.gguf"}]""").single()
+        assertNull(legacy.projectionPath)
+        val a = legacy.copy(lastCartridgeId = "notes")
+        val b = model(seed = 'b', used = 200L)
+        val first = withProjection(listOf(a, b), a.sha256.uppercase(), "/models/old-mmproj.gguf")
+        val both = withProjection(first, b.sha256, "/models/b-mmproj.gguf")
+        val recovered = decodeModels(encodeModels(withCartridge(both, b.sha256, "other")))
+        val unloaded = withProjection(recovered, b.sha256, null)
+        assertEquals("/models/old-mmproj.gguf", unloaded.single { it.sha256 == a.sha256 }.projectionPath)
+        assertEquals("notes", unloaded.single { it.sha256 == a.sha256 }.lastCartridgeId)
+        assertEquals("other", unloaded.single { it.sha256 == b.sha256 }.lastCartridgeId)
+        assertNull(unloaded.single { it.sha256 == b.sha256 }.projectionPath)
+    }
+
+    @Test
+    fun projectionCopiesAreScopedToABaseAndFailedImportsPreserveTheLastWorkingFile() {
+        val directory = temporary.newFolder("models")
+        val a = projectionImport(directory, sha('a'))
+        val b = projectionImport(directory, sha('b'))
+        a.partial.writeText("vision A")
+        a.replace()
+        b.partial.writeText("vision B")
+        b.replace()
+
+        val retry = projectionImport(directory, sha('a').uppercase())
+        retry.partial.writeText("invalid")
+        retry.discard()
+        assertTrue(runCatching { retry.replace() }.isFailure)
+        assertEquals("vision A", a.destination.readText())
+        retry.partial.writeText("vision A2")
+        retry.replace()
+        assertEquals("vision A2", a.destination.readText())
+        assertEquals("vision B", b.destination.readText())
+        assertTrue(runCatching { projectionImport(directory, "../mmproj") }.isFailure)
     }
 
     @Test

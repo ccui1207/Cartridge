@@ -24,6 +24,7 @@ internal data class StoredModel(
     val addedAt: Long,
     val lastUsedAt: Long,
     val lastCartridgeId: String? = null,
+    val projectionPath: String? = null,
 )
 
 /** Most recently used first. Malformed records are dropped instead of failing the whole list. */
@@ -44,6 +45,7 @@ internal fun decodeModels(raw: String): List<StoredModel> {
             addedAt = obj.number("addedAt") ?: 0L,
             lastUsedAt = obj.number("lastUsedAt") ?: 0L,
             lastCartridgeId = obj.text("lastCartridgeId")?.takeIf { it.isNotBlank() },
+            projectionPath = obj.text("projectionPath")?.takeIf { it.isNotBlank() },
         )
     }.sortedByDescending { it.lastUsedAt }
 }
@@ -59,6 +61,7 @@ internal fun encodeModels(models: List<StoredModel>): String = buildJsonArray {
                 put("addedAt", model.addedAt)
                 put("lastUsedAt", model.lastUsedAt)
                 put("lastCartridgeId", model.lastCartridgeId?.let(::JsonPrimitive) ?: JsonNull)
+                put("projectionPath", model.projectionPath?.let(::JsonPrimitive) ?: JsonNull)
             },
         )
     }
@@ -84,6 +87,11 @@ internal fun upsertModel(models: List<StoredModel>, entry: StoredModel): List<St
 internal fun withCartridge(models: List<StoredModel>, sha256: String, cartridgeId: String?): List<StoredModel> =
     models.map { model ->
         if (model.sha256.equals(sha256, ignoreCase = true)) model.copy(lastCartridgeId = cartridgeId) else model
+    }
+
+internal fun withProjection(models: List<StoredModel>, sha256: String, path: String?): List<StoredModel> =
+    models.map { model ->
+        if (model.sha256.equals(sha256, ignoreCase = true)) model.copy(projectionPath = path) else model
     }
 
 internal fun dropModel(models: List<StoredModel>, sha256: String): List<StoredModel> =

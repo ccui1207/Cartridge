@@ -1,5 +1,6 @@
 package dev.cartridge.data.download
 
+import dev.cartridge.localized
 import dev.cartridge.cartridge.sha256
 import dev.cartridge.data.catalog.Artifact
 import dev.cartridge.data.catalog.ArtifactType
@@ -90,11 +91,11 @@ internal class CapabilityInstaller(
                     verifySha = expectedSha.isNotEmpty(),
                 )
                 if (result !is DownloadStatus.Completed) {
-                    return last.copy(error = (result as? DownloadStatus.Error)?.message ?: "下载失败")
+                    return last.copy(error = (result as? DownloadStatus.Error)?.message ?: localized("下载失败", "Download failed"))
                 }
                 currentCoroutineContext().ensureActive()
                 if (remote && !GgufHeaderInspector.inspect(stableName).valid) {
-                    return last.copy(error = "不是有效的 GGUF")
+                    return last.copy(error = localized("不是有效的 GGUF", "Invalid GGUF"))
                 }
                 val sha = expectedSha.ifEmpty { sha256(stableName) }
                 currentCoroutineContext().ensureActive()
@@ -125,7 +126,7 @@ internal class CapabilityInstaller(
     private fun remoteStageFile(root: File, artifact: Artifact): File {
         require(artifact.fileName.isNotBlank() && artifact.fileName == File(artifact.fileName).name &&
             '/' !in artifact.fileName && '\\' !in artifact.fileName && artifact.fileName.endsWith(".gguf", true)) {
-            "无效的 GGUF 文件名"
+            localized("无效的 GGUF 文件名", "Invalid GGUF file name")
         }
         val key = MessageDigest.getInstance("SHA-256").digest(artifact.mirrors.joinToString("\n") { it.url }.toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -136,7 +137,7 @@ internal class CapabilityInstaller(
         val verified = registry.findVerified(sha, root)
         if (verified != null) return verified
         val directory = importedArtifactFolder(root, sha)
-        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("无法创建模型导入目录")
+        if (!directory.isDirectory && !directory.mkdirs()) throw IOException(localized("无法创建模型导入目录", "Could not create model import folder"))
         val destination = File(directory, staged.name)
         Files.move(staged.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         return destination

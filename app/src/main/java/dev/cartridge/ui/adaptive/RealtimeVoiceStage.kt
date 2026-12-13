@@ -13,12 +13,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,11 +43,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.cartridge.R
 import dev.cartridge.data.voice.RealtimeVoiceController
 import dev.cartridge.data.voice.VoiceAction
 import dev.cartridge.data.voice.VoiceSessionState
@@ -85,7 +89,7 @@ internal fun RealtimeVoiceStage(
     var captionsOpen by rememberSaveable { mutableStateOf(initialCaptionsOpen) }
     val guidance = voiceGuidanceVisible(controller.audioAttached, voice.actions)
     val focus = voiceStageFocus(captionsOpen, guidance)
-    val sourceLabel = voiceSourceLabel(voice.source?.label, controller.audioAttached)
+    val sourceLabel = voiceSourceLabel(voice.source, controller.audioAttached)?.let { stringResource(it) }.orEmpty()
     val captions = voiceCaptionLines(messages, voice.partial)
     val faded = if (focus == VoiceStageFocus.STAGE && voice.error == null) {
         fadedVoiceLines(voice.partial, voice.transcript, voice.reply)
@@ -119,43 +123,50 @@ internal fun RealtimeVoiceStage(
                         scaleY = scale
                     },
                 ) {
-                VoiceCoreVisualizer(session = session, level = level, modifier = Modifier.size(fit))
-                Text(
-                    session.name,
-                    modifier = Modifier.padding(top = 14.dp),
-                    color = colors.ink,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                )
-                if (session == VoiceSessionState.THINKING || session == VoiceSessionState.SPEAKING) {
+                    VoiceCoreVisualizer(session = session, level = level, modifier = Modifier.size(fit))
                     Text(
-                        "轻点打断",
-                        modifier = Modifier.padding(top = 4.dp),
-                        color = colors.faint,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                    )
-                }
-                if (focus == VoiceStageFocus.STAGE && voice.error != null) {
-                    Text(
-                        voice.error.orEmpty(),
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
+                        stringResource(
+                            when (session) {
+                                VoiceSessionState.READY -> R.string.ui_voice_ready
+                                VoiceSessionState.LISTENING -> R.string.ui_voice_listening
+                                VoiceSessionState.THINKING -> R.string.ui_voice_thinking
+                                VoiceSessionState.SPEAKING -> R.string.ui_voice_speaking
+                            },
+                        ),
+                        modifier = Modifier.padding(top = 14.dp),
                         color = colors.ink,
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
                     )
-                }
-                faded.forEach { line ->
-                    Text(
-                        line,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 2.dp),
-                        color = colors.faint,
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                    if (session == VoiceSessionState.THINKING || session == VoiceSessionState.SPEAKING) {
+                        Text(
+                            stringResource(R.string.ui_voice_interrupt_hint),
+                            modifier = Modifier.padding(top = 4.dp),
+                            color = colors.faint,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                        )
+                    }
+                    if (focus == VoiceStageFocus.STAGE && voice.error != null) {
+                        Text(
+                            voice.error.orEmpty(),
+                            modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
+                            color = colors.ink,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    faded.forEach { line ->
+                        Text(
+                            line,
+                            modifier = Modifier.padding(horizontal = 28.dp, vertical = 2.dp),
+                            color = colors.faint,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             when (focus) {
@@ -198,6 +209,8 @@ private fun VoiceTopBar(
     onOpenSettings: () -> Unit,
 ) {
     val colors = cartridgeColors()
+    val captionsLabel = stringResource(if (captionsOpen) R.string.ui_voice_hide_cc else R.string.ui_voice_show_cc)
+    val settingsLabel = stringResource(R.string.ui_settings)
     Column(Modifier.fillMaxWidth().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(
@@ -246,7 +259,7 @@ private fun VoiceTopBar(
                     .clip(CircleShape)
                     .border(if (captionsOpen) Hairline else 0.dp, if (captionsOpen) colors.ink else colors.canvas, CircleShape)
                     .clickable(onClick = onToggleCaptions)
-                    .semantics { contentDescription = if (captionsOpen) "关闭字幕" else "字幕" },
+                    .semantics { contentDescription = captionsLabel },
                 contentAlignment = Alignment.Center,
             ) {
                 Text("CC", color = colors.ink, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
@@ -256,7 +269,7 @@ private fun VoiceTopBar(
                     .size(48.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onOpenSettings)
-                    .semantics { contentDescription = "设置" },
+                    .semantics { contentDescription = settingsLabel },
                 contentAlignment = Alignment.Center,
             ) {
                 VoiceSettingsGlyph(colors.ink)
@@ -277,8 +290,7 @@ private fun VoiceCaptionList(lines: List<VoiceCaptionLine>, modifier: Modifier =
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
-            .border(Hairline, colors.hairline, CardShape)
-            .padding(0.dp),
+            .border(Hairline, colors.hairline, CardShape),
         state = listState,
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -306,9 +318,9 @@ private fun VoiceGuidanceCard(
     val context = LocalContext.current
     var settingsUnavailable by rememberSaveable { mutableStateOf(false) }
     val text = when {
-        !audioAttached -> "未接入"
-        settingsUnavailable -> "请在系统设置中搜索语音识别或文字转语音。"
-        message.isNullOrBlank() -> "语音识别暂不可用，可以按下面的方式继续。"
+        !audioAttached -> stringResource(R.string.ui_voice_unavailable)
+        settingsUnavailable -> stringResource(R.string.ui_voice_settings_hint)
+        message.isNullOrBlank() -> stringResource(R.string.ui_voice_asr_hint)
         else -> message
     }
     Column(
@@ -320,10 +332,10 @@ private fun VoiceGuidanceCard(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(text, color = colors.ink, fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (audioAttached) {
                 actions.forEach { action ->
-                    StageTextButton(voiceActionLabel(action), onClick = {
+                    StageTextButton(stringResource(voiceActionLabel(action)), onClick = {
                         when (action) {
                             VoiceAction.OPEN_VOICE_SETTINGS ->
                                 settingsUnavailable = !openVoiceInputSettings(context)
@@ -370,9 +382,9 @@ private fun VoiceTransport(
     ) {
         val listening = action == VoicePrimaryAction.STOP
         val description = when (action) {
-            VoicePrimaryAction.START -> "开始聆听"
-            VoicePrimaryAction.STOP -> "停止聆听"
-            VoicePrimaryAction.INTERRUPT -> "打断"
+            VoicePrimaryAction.START -> stringResource(R.string.ui_voice_start)
+            VoicePrimaryAction.STOP -> stringResource(R.string.ui_voice_stop)
+            VoicePrimaryAction.INTERRUPT -> stringResource(R.string.ui_voice_interrupt)
         }
         Box(
             Modifier

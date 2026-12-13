@@ -11,11 +11,12 @@ import dev.cartridge.data.modality.DetectedModelProfile
 import dev.cartridge.data.modality.ModelImportReport
 import dev.cartridge.data.modality.ModelModality
 import dev.cartridge.engine.InferenceBackend
+import dev.cartridge.localized
 import dev.cartridge.search.SourceLink
 
-const val StatusSearching = "正在联网搜索…"
-const val StatusEncoding = "正在编码图片…"
-const val StatusThinking = "思考中…"
+internal val StatusSearching = localized("正在联网搜索…", "Searching the web…")
+internal val StatusEncoding = localized("正在编码图片…", "Encoding image…")
+internal val StatusThinking = localized("思考中…", "Thinking…")
 
 internal val LiveStatus = setOf(StatusSearching, StatusEncoding, StatusThinking)
 

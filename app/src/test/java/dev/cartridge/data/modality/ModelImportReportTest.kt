@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelImportReportTest {
+    @get:org.junit.Rule val language = dev.cartridge.ChineseLocaleRule()
+
     private fun header(
         valid: Boolean = true,
         version: Int = 3,
