@@ -4,7 +4,11 @@
 
 在 Android 上离线运行 GGUF。点模型名切换基座，界面随模型能力变化。点卡带热切换 LoRA，基座保持加载。
 
-**v0.5.0 测试版** · [从源码构建](#从源码构建) · [历史发布](https://github.com/ccui1207/Cartridge/releases) · Android 8.0+ arm64
+**[下载 Cartridge v0.5.0 安卓安装包（APK）](https://github.com/ccui1207/Cartridge/releases/download/v0.5.0/Cartridge-0.5.0-debug.apk)** · 26.3 MiB · Android 8.0+ · arm64-v8a
+
+测试包沿用调试签名，内置 CPU 和 Vulkan 后端及两张 LoRA 卡带。已安装 GitHub v0.4.2 的用户可直接覆盖安装，保留模型和对话。首次使用需另行下载推荐基座（约 2.1 GB）或导入本地 GGUF。
+
+[更新说明与 SHA-256](https://github.com/ccui1207/Cartridge/releases/tag/v0.5.0) · [全部版本](https://github.com/ccui1207/Cartridge/releases) · [从源码构建](#从源码构建)
 
 ## 同一句话，两张卡带
 

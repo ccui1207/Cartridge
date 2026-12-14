@@ -4,7 +4,11 @@
 
 Run GGUF models offline on Android. Tap the model name to switch bases and the interface adapts. Tap a cartridge to swap LoRA weights while the base stays mapped.
 
-**v0.5.0 test build** · [Build from source](#build-from-source) · [Previous releases](https://github.com/ccui1207/Cartridge/releases) · Android 8.0+ arm64
+**[Download Cartridge v0.5.0 for Android (.apk)](https://github.com/ccui1207/Cartridge/releases/download/v0.5.0/Cartridge-0.5.0-debug.apk)** · 26.3 MiB · Android 8.0+ · arm64-v8a
+
+This debug-signed test build includes CPU and Vulkan backends and two LoRA cartridges. Install it over the v0.4.2 GitHub APK to keep your models and conversations. Download the recommended base (~2.1 GB) separately or import your own GGUF.
+
+[Release notes and SHA-256](https://github.com/ccui1207/Cartridge/releases/tag/v0.5.0) · [All versions](https://github.com/ccui1207/Cartridge/releases) · [Build from source](#build-from-source)
 
 ## One input, two cartridges
 
