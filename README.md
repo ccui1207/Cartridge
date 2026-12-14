@@ -8,11 +8,17 @@ Run GGUF models offline on Android. Tap the model name to switch bases and the i
 
 ## One input, two cartridges
 
+[Watch the 18-second Pixel 9 demo](docs/pixel9-lora-swap.mp4) · Qwen2.5-3B Instruct Q4_K_M · CPU · v0.5.0
+
 1. Download Qwen2.5-3B Instruct Q4_K_M (~2.1 GB) on first launch. You can disconnect after verification.
 2. Tap **Cartridges**, select **Issue triage**, tap the example and send it. Switch to **Sentiment** and send the same example.
 3. Select **Return to base model** to resume chat. Each base and cartridge pair restores its own conversation.
 
 For “After the update the gallery crashes every time. So frustrating!” the outputs were `{"label":"bug"}` and `{"label":"negative"}`. On desktop CPU, mounting changed target token scores and ejecting restored them. The base with the same prompt and grammar also passed every example. [Reproduce the checks and review limitations](scripts/demo-cartridges.md).
+
+On a Pixel 9, the Chinese example returned `bug` with Issue triage and `negative` with Sentiment. Time from send to first visible token was 3.89 s and 3.79 s respectively (one run each). Individual native adapter calls took 11–21 ms, excluding installation, UI updates and generation.
+
+Switching to LFM2.5-Audio opened the voice screen automatically. Switching back and restarting restored the Qwen conversation and cartridge. This verified screen routing and restoration only. Native audio generation and GPU speed were not tested.
 
 ## Bring your own model
 
