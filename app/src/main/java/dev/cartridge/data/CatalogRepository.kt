@@ -1,14 +1,12 @@
 package dev.cartridge.data
 
 import dev.cartridge.localized
-import java.io.File
 import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -59,14 +57,6 @@ internal fun parseCatalog(text: String): ResourceCatalog {
     return ResourceCatalog(models, cartridges)
 }
 
-internal fun catalogDestination(filesRoot: File, entry: CatalogEntry): File {
-    val folder = if (entry.kind == CatalogKind.CARTRIDGE) File(filesRoot, "downloads") else File(filesRoot, "models")
-    return File(folder, entry.fileName)
-}
-
-internal fun installedCatalogIds(filesRoot: File, catalog: ResourceCatalog = CatalogRepository.catalog): Set<String> =
-    catalog.entries.filter { catalogDestination(filesRoot, it).isFile }.map { it.id }.toSet()
-
 internal fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "—"
     val gb = bytes / 1024.0 / 1024.0 / 1024.0
@@ -75,13 +65,6 @@ internal fun formatBytes(bytes: Long): String {
     return String.format(Locale.US, "%.0f MB", mb)
 }
 
-internal fun formatMemory(memoryMb: Int): String {
-    if (memoryMb <= 0) return ""
-    if (memoryMb >= 1024) return String.format(Locale.US, localized("约 %.1f GB", "~%.1f GB"), memoryMb / 1024.0)
-    return localized("约 $memoryMb MB", "~$memoryMb MB")
-}
-
-/** Badge shown when this entry belongs to the model that is already loaded. */
 internal fun catalogBadge(entry: CatalogEntry, loadedSha256: String): String? {
     if (loadedSha256.isBlank()) return null
     return when (entry.kind) {

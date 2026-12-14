@@ -13,6 +13,9 @@ import dev.cartridge.data.modality.ModelModality
 import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.localized
 import dev.cartridge.search.SourceLink
+import dev.cartridge.ui.adaptive.ChatShell
+import dev.cartridge.ui.adaptive.chatShell
+import dev.cartridge.ui.adaptive.showsImageCapture
 
 internal val StatusSearching = localized("正在联网搜索…", "Searching the web…")
 internal val StatusEncoding = localized("正在编码图片…", "Encoding image…")
@@ -95,7 +98,6 @@ data class ChatUiState(
     val vulkanAvailable: Boolean = false,
     val vulkanDeviceName: String = "",
     val downloads: Map<String, DownloadStatus> = emptyMap(),
-    val catalogReady: Set<String> = emptySet(),
     val capabilityId: String? = null,
     val capabilityPrompt: String = "",
     /** Manual prompt format for the active model; AUTO uses the model template then a guess. */
@@ -120,3 +122,12 @@ data class ChatUiState(
     ),
     val telemetry: Telemetry = Telemetry(),
 )
+
+internal val ChatUiState.mountedCard: InstalledCartridge?
+    get() = mountedId?.let { id -> cartridges.firstOrNull { it.manifest.id == id } }
+
+internal val ChatUiState.shell: ChatShell
+    get() = chatShell(modelProfile, mountedCard?.manifest)
+
+internal val ChatUiState.canAttachImage: Boolean
+    get() = modelReady && mmprojReady && showsImageCapture(modelProfile)

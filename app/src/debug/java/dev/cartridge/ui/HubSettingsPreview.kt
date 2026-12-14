@@ -26,8 +26,8 @@ import dev.cartridge.ui.catalog.DeviceMemorySnapshot
 import dev.cartridge.engine.vulkanOptionEnabled
 import dev.cartridge.ui.chat.CartridgePickerSheet
 import dev.cartridge.ui.chat.TitleBar
-import dev.cartridge.ui.chat.cartridgeBar
-import dev.cartridge.ui.chat.modelCapsuleLabel
+import dev.cartridge.ui.chat.CapsuleStatus
+import dev.cartridge.ui.chat.ActivitySignal
 import dev.cartridge.ui.settings.AssistantSettings
 import dev.cartridge.ui.settings.InferenceEngineSettings
 import dev.cartridge.ui.settings.resolveSettingsControlsState
@@ -225,13 +225,11 @@ private fun settingsState(): ChatUiState {
 private fun StartEmptyPreview() {
     HubFrame {
         TitleBar(
-            capsuleLabel = modelCapsuleLabel(false, ""),
-            modalityBadge = null,
-            cartridgeLabel = null,
-            onCartridge = {},
+            status = CapsuleStatus("", null, ActivitySignal.IDLE),
             onMenu = {},
-            onSettings = {},
-            onCapabilities = {},
+            onOpen = {},
+            onNew = {},
+            canStart = false,
         )
     }
 }
@@ -240,16 +238,13 @@ private fun StartEmptyPreview() {
 @Preview(name = "Start Loaded Dark", showBackground = true, widthDp = 390, heightDp = 200, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun StartLoadedPreview() {
-    val strip = cartridgeBar(true, "hello")
     HubFrame {
         TitleBar(
-            capsuleLabel = modelCapsuleLabel(true, "base.gguf"),
-            modalityBadge = "TEXT",
-            cartridgeLabel = strip.label,
-            onCartridge = {},
+            status = CapsuleStatus("Qwen2.5-3B", "Sentiment", ActivitySignal.IDLE),
             onMenu = {},
-            onSettings = {},
-            onCapabilities = {},
+            onOpen = {},
+            onNew = {},
+            canStart = true,
         )
     }
 }
@@ -264,7 +259,6 @@ private fun CartridgePickerPreview() {
             names = mapOf("notes" to "笔记"),
             mountedId = "notes",
             busy = false,
-            onDismiss = {},
             onMount = {},
             onEject = {},
             onDelete = {},

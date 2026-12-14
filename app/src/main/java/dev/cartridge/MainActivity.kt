@@ -10,19 +10,29 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.cartridge.ui.CartridgeActions
+import dev.cartridge.ui.ChatActions
 import dev.cartridge.ui.ChatScreen
 import dev.cartridge.ui.ChatViewModel
+import dev.cartridge.ui.ConversationActions
+import dev.cartridge.ui.MessageActions
+import dev.cartridge.ui.ModelActions
+import dev.cartridge.ui.SettingsActions
 import dev.cartridge.ui.settings.ModelTuningActions
 
 class MainActivity : ComponentActivity() {
@@ -37,7 +47,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val viewModel: ChatViewModel = viewModel()
-            val state by viewModel.ui.collectAsState()
             DisposableEffect(viewModel) {
                 val observer = object : DefaultLifecycleObserver {
                     override fun onStop(owner: LifecycleOwner) = viewModel.voice.stop()
@@ -45,143 +54,153 @@ class MainActivity : ComponentActivity() {
                 lifecycle.addObserver(observer)
                 onDispose { lifecycle.removeObserver(observer) }
             }
-            val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-                viewModel.voice.startListening()
+            ChatRoute(viewModel, rememberChatActions(viewModel))
+        }
+    }
+
+    @Composable
+    private fun rememberChatActions(vm: ChatViewModel): ChatActions {
+        val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            // The speech engine also handles denial and reports it to the voice page.
+            vm.voice.startListening()
+        }
+        val download = rememberDownloadRequest(vm)
+        val pickModel = vm.rememberPicker(ActivityResultContracts.OpenMultipleDocuments(), arrayOf("*/*")) {
+            if (it.isNotEmpty()) vm.loadModel(it)
+        }
+        val pickCartridge = vm.rememberPicker(
+            ActivityResultContracts.OpenDocument(),
+            arrayOf("application/zip", "application/octet-stream", "*/*"),
+        ) { it?.let(vm::importCartridge) }
+        val pickProjection = vm.rememberPicker(ActivityResultContracts.OpenDocument(), arrayOf("*/*")) {
+            it?.let(vm::loadMmproj)
+        }
+        val pickImage = vm.rememberPicker(PickVisualMedia(), PickVisualMediaRequest(PickVisualMedia.ImageOnly)) {
+            it?.let(vm::attachImage)
+        }
+        return remember(vm, download, microphone, pickModel, pickCartridge, pickProjection, pickImage) {
+            ChatActions(
+                messages = MessageActions(
+                    onDraft = vm::updateDraft,
+                    onSend = vm::send,
+                    onStop = vm::stop,
+                    onPickImage = pickImage,
+                    onClearImage = vm::clearPendingImage,
+                    onRequestListening = {
+                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            vm.voice.startListening()
+                        } else {
+                            microphone.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                ),
+                conversations = ConversationActions(
+                    onNewConversation = vm::newConversation,
+                    onOpenConversation = vm::openConversation,
+                    onDeleteConversation = vm::deleteConversation,
+                ),
+                models = ModelActions(
+                    onBeginTrial = vm::beginTrial,
+                    onPickModel = pickModel,
+                    onConfirmImport = vm::confirmImport,
+                    onCancelImport = vm::cancelImport,
+                    onPickMmproj = pickProjection,
+                    onUnloadMmproj = vm::unloadMmproj,
+                    onActivateCapability = vm::activateCapability,
+                    onInstallCapability = { download(DownloadRequest.Capability(it)) },
+                    onCancelCapabilityInstall = vm::cancelCapabilityInstall,
+                    onSelectMirror = vm::setMirrorPreference,
+                    onResolveModelLink = vm::resolveModelLink,
+                    onDownloadResolvedModel = { id, projection -> download(DownloadRequest.Remote(id, projection)) },
+                    onSwitchModel = vm::switchModel,
+                    onRemoveModel = vm::removeModel,
+                ),
+                cartridges = CartridgeActions(
+                    onImportCartridge = pickCartridge,
+                    onMount = vm::mount,
+                    onEject = vm::eject,
+                    onDeleteCartridge = vm::deleteCartridge,
+                    onRename = vm::renameCartridge,
+                ),
+                settings = SettingsActions(
+                    onToggleSearch = vm::toggleWebSearch,
+                    onSaveSearch = vm::saveSearch,
+                    onSelectThreads = vm::setThreads,
+                    onSelectBackend = vm::setBackend,
+                    onProbeVulkan = vm::probeVulkanDevice,
+                    tuning = ModelTuningActions(
+                        onTemplate = vm::setPromptTemplate,
+                        onContext = vm::setContextTokens,
+                        onTemperature = vm::setTemperature,
+                        onTopP = vm::setTopP,
+                        onTopK = vm::setTopK,
+                        onMaxTokens = vm::setMaxTokens,
+                        onReset = vm::resetTuning,
+                    ),
+                ),
+            )
+        }
+    }
+
+    @Composable
+    private fun rememberDownloadRequest(vm: ChatViewModel): (DownloadRequest) -> Unit {
+        var prompted by rememberSaveable { mutableStateOf(false) }
+        var pending by rememberSaveable { mutableStateOf<DownloadRequest?>(null) }
+        fun start(request: DownloadRequest) {
+            when (request) {
+                is DownloadRequest.Capability -> vm.installCapability(request.id)
+                is DownloadRequest.Remote -> vm.downloadResolvedModel(request.id, request.withProjection)
             }
-            var notificationPrompted by rememberSaveable { mutableStateOf(false) }
-            var pendingDownload by rememberSaveable { mutableStateOf<String?>(null) }
-            var includeProjection by rememberSaveable { mutableStateOf(false) }
-            fun startDownload(action: String, withProjection: Boolean) {
-                val id = action.substringAfter(':')
-                when (action.substringBefore(':')) {
-                    "catalog" -> viewModel.downloadCatalog(id)
-                    "capability" -> viewModel.installCapability(id)
-                    "remote" -> viewModel.downloadResolvedModel(id, withProjection)
-                }
-            }
-            val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-                val action = pendingDownload
-                pendingDownload = null
-                if (action != null) startDownload(action, includeProjection)
-            }
-            fun requestDownload(action: String, withProjection: Boolean = false) {
-                if (Build.VERSION.SDK_INT >= 33 && !notificationPrompted &&
+        }
+        val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            // Notification permission is optional. Resume the same request after either answer.
+            val request = pending
+            pending = null
+            request?.let(::start)
+        }
+        return remember(vm, notifications) {
+            { request ->
+                if (Build.VERSION.SDK_INT >= 33 && !prompted &&
                     checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 ) {
-                    notificationPrompted = true
-                    pendingDownload = action
-                    includeProjection = withProjection
-                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    prompted = true
+                    pending = request
+                    notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else {
-                    startDownload(action, withProjection)
+                    start(request)
                 }
             }
-            val pickModel = rememberMultiPicker { uris ->
-                if (uris.isNotEmpty()) viewModel.loadModel(uris)
-            }
-            val pickCartridge = rememberPicker { uri ->
-                if (uri != null) viewModel.importCartridge(uri)
-            }
-            val pickMmproj = rememberPicker { uri ->
-                if (uri != null) viewModel.loadMmproj(uri)
-            }
-            val pickImage = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
-                viewModel.onPickerFinished()
-                if (uri != null) viewModel.attachImage(uri)
-            }
-            ChatScreen(
-                state = state,
-                voice = viewModel.voice,
-                onRequestListening = {
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        viewModel.voice.startListening()
-                    } else {
-                        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                },
-                onBeginTrial = viewModel::beginTrial,
-                onPickModel = {
-                    viewModel.onPickerOpened()
-                    pickModel.launch(arrayOf("*/*"))
-                },
-                onConfirmImport = viewModel::confirmImport,
-                onCancelImport = viewModel::cancelImport,
-                onImportCartridge = {
-                    viewModel.onPickerOpened()
-                    pickCartridge.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
-                },
-                onMount = viewModel::mount,
-                onEject = viewModel::eject,
-                onDraft = viewModel::updateDraft,
-                onSend = viewModel::send,
-                onStop = viewModel::stop,
-                onRename = viewModel::renameCartridge,
-                onPickImage = {
-                    viewModel.onPickerOpened()
-                    pickImage.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
-                },
-                onClearImage = viewModel::clearPendingImage,
-                onPickMmproj = {
-                    viewModel.onPickerOpened()
-                    pickMmproj.launch(arrayOf("*/*"))
-                },
-                onUnloadMmproj = viewModel::unloadMmproj,
-                onNewConversation = viewModel::newConversation,
-                onOpenConversation = viewModel::openConversation,
-                onDeleteConversation = viewModel::deleteConversation,
-                onToggleSearch = viewModel::toggleWebSearch,
-                onSaveSearch = viewModel::saveSearch,
-                onSelectThreads = viewModel::setThreads,
-                onSelectBackend = viewModel::setBackend,
-                tuning = ModelTuningActions(
-                    onTemplate = viewModel::setPromptTemplate,
-                    onContext = viewModel::setContextTokens,
-                    onTemperature = viewModel::setTemperature,
-                    onTopP = viewModel::setTopP,
-                    onTopK = viewModel::setTopK,
-                    onMaxTokens = viewModel::setMaxTokens,
-                    onReset = viewModel::resetTuning,
-                ),
-                onProbeVulkan = viewModel::probeVulkanDevice,
-                onDownloadCatalog = { requestDownload("catalog:$it") },
-                onCancelCatalog = viewModel::cancelCatalog,
-                onMountCatalog = viewModel::mountCatalog,
-                onActivateCapability = viewModel::activateCapability,
-                onInstallCapability = { requestDownload("capability:$it") },
-                onCancelCapabilityInstall = viewModel::cancelCapabilityInstall,
-                onSelectMirror = viewModel::setMirrorPreference,
-                onResolveModelLink = viewModel::resolveModelLink,
-                onDownloadResolvedModel = { id, companion -> requestDownload("remote:$id", companion) },
-                onDeleteCartridge = viewModel::deleteCartridge,
-                onSwitchModel = viewModel::switchModel,
-                onRemoveModel = viewModel::removeModel,
-            )
         }
     }
 }
 
-@androidx.compose.runtime.Composable
-private fun rememberMultiPicker(
-    onResult: (List<android.net.Uri>) -> Unit,
-): androidx.activity.result.ActivityResultLauncher<Array<String>> {
-    val viewModel: ChatViewModel = viewModel()
-    return rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
-        viewModel.onPickerFinished()
-        onResult(uris)
-    }
+// Keep token-by-token updates outside the activity-result registration scope.
+@Composable
+private fun ChatRoute(vm: ChatViewModel, actions: ChatActions) {
+    val state by vm.ui.collectAsState()
+    ChatScreen(state, vm.voice, actions)
 }
 
-@androidx.compose.runtime.Composable
-private fun rememberPicker(
-    onResult: (android.net.Uri?) -> Unit,
-): androidx.activity.result.ActivityResultLauncher<Array<String>> {
-    val viewModel: ChatViewModel = viewModel()
-    return rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        viewModel.onPickerFinished()
-        onResult(uri)
+private sealed interface DownloadRequest : java.io.Serializable {
+    data class Capability(val id: String) : DownloadRequest
+    data class Remote(val id: String, val withProjection: Boolean) : DownloadRequest
+}
+
+@Composable
+private fun <I, O> ChatViewModel.rememberPicker(
+    contract: ActivityResultContract<I, O>,
+    input: I,
+    onResult: (O) -> Unit,
+): () -> Unit {
+    val currentInput by rememberUpdatedState(input)
+    val launcher = rememberLauncherForActivityResult(contract) { result ->
+        onPickerFinished()
+        onResult(result)
+    }
+    return remember(this, launcher) {
+        {
+            onPickerOpened()
+            launcher.launch(currentInput)
+        }
     }
 }

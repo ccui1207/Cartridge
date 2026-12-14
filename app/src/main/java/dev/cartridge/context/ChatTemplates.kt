@@ -198,8 +198,12 @@ internal class StreamStopFilter(stops: List<String>) {
         if (stopped || piece.isEmpty()) return ""
         pending.append(piece)
         val text = pending.toString()
-        val hit = this.stops.map { text.indexOf(it) }.filter { it >= 0 }.minOrNull()
-        if (hit != null) {
+        var hit = -1
+        for (stop in stops) {
+            val index = text.indexOf(stop)
+            if (index >= 0 && (hit < 0 || index < hit)) hit = index
+        }
+        if (hit >= 0) {
             stopped = true
             val output = text.substring(0, hit)
             pending.setLength(0)
@@ -208,7 +212,7 @@ internal class StreamStopFilter(stops: List<String>) {
         var hold = 0
         if (maxStop > 1) {
             for (length in minOf(maxStop - 1, text.length) downTo 1) {
-                if (this.stops.any { it.startsWith(text.substring(text.length - length)) }) {
+                if (stops.any { it.regionMatches(0, text, text.length - length, length) }) {
                     hold = length
                     break
                 }

@@ -58,10 +58,21 @@ internal class SessionPreferences(context: Context) {
         preferences.getString("last_cartridge_id", "").orEmpty().ifEmpty { null },
     )
 
-    fun saveBase(base: File, sha256: String): Boolean = preferences.edit()
+    /** One disk commit keeps a cold start from mixing two different model configurations. */
+    fun saveModel(
+        base: File,
+        sha256: String,
+        backend: InferenceBackend,
+        cartridgeId: String?,
+        projectorPath: String?,
+        capabilityId: String?,
+    ): Boolean = preferences.edit()
         .putString("base_model_path", base.absolutePath)
         .putString("base_model_sha256", sha256)
-        .putString("last_cartridge_id", "")
+        .putString("inference_backend", backend.wire)
+        .putString("last_cartridge_id", cartridgeId.orEmpty())
+        .putString("mmproj_path", projectorPath)
+        .putString("active_capability_id", capabilityId)
         .commit()
 
     fun saveCartridge(id: String?) {

@@ -31,14 +31,26 @@ class BundledCartridgesTest {
             }
             val card = CartridgeArchive.install(archive, root)
             assertEquals(id, card.manifest.id)
+            assertEquals(1, card.manifest.schemaVersion)
+            assertEquals("classification", card.manifest.interfaceType)
+            assertEquals(3, card.manifest.labels.size)
             assertEquals(base, card.manifest.baseModelSha256)
             assertTrue(card.manifest.scale > 0)
             assertTrue(File(requireNotNull(card.grammarPath)).length() > 0)
             val adapter = File(card.adapterPath)
+            val legacy = card.manifest.copy(
+                version = "1.0.0", schemaVersion = null, interfaceType = null, labels = emptyList(),
+            )
+            val upgraded = BundledCartridges.upgradeLegacy(legacy, adapter)
+            assertEquals(card.manifest.labels, upgraded.labels)
+            val different = temp.newFile().apply { writeText("different adapter") }
+            assertEquals(legacy, BundledCartridges.upgradeLegacy(legacy, different))
             assertEquals("GGUF", adapter.inputStream().use { String(it.readNBytes(4), Charsets.US_ASCII) })
             sha256(adapter)
         }
         assertEquals(2, hashes.distinct().size)
-        assertEquals(BundledCartridges.ids, CartridgeArchive.listInstalled(root, base).map { it.manifest.id })
+        val restored = CartridgeArchive.listInstalled(root, base)
+        assertEquals(BundledCartridges.ids, restored.map { it.manifest.id })
+        assertTrue(restored.all { it.manifest.labels.size == 3 && it.manifest.schemaVersion == 1 })
     }
 }

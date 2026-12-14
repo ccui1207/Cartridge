@@ -9,6 +9,22 @@ import org.junit.Test
 
 class SplitGgufTest {
     @Test
+    fun localCopiesKeepDistinctShardNamesForLongModelIds() {
+        val prefix = "component".repeat(15)
+        val first = importFileName("$prefix-00001-of-00002.gguf")
+        val second = importFileName("$prefix-00002-of-00002.gguf")
+        assertTrue(first.length <= 80)
+        assertEquals(listOf(first, second), completeSplitGroupNames(listOf(second, first)))
+    }
+
+    @Test
+    fun documentDisplayNamesStayInsideImportDirectory() {
+        assertEquals("base.gguf", importFileName(".."))
+        assertEquals("model.gguf", importFileName("../a\\model.gguf"))
+        assertEquals("base.gguf", importFileName("directory/"))
+    }
+
+    @Test
     fun parsesShardNames() {
         val name = parseSplitGgufName("Qwen3-30B-Q4_K_M-00002-of-00004.gguf")
         assertEquals(2, name?.index)

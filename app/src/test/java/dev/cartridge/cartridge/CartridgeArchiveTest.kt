@@ -1,5 +1,7 @@
 package dev.cartridge.cartridge
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -11,6 +13,43 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class CartridgeArchiveTest {
+    @Test
+    fun preservesUnversionedInterfaceHintsWithoutAddingSchemaFields() {
+        val legacy = CartridgeArchive.parseManifest(manifestJson(grammar = "null"))
+            .copy(interfaceType = "legacy-ui")
+        val encoded = CartridgeManifestCodec.encode(legacy)
+        val keys = Json.parseToJsonElement(encoded).jsonObject.keys
+        assertFalse(keys.any { it in setOf("schema_version", "grammar_file", "labels") })
+        assertEquals(legacy, CartridgeArchive.parseManifest(encoded))
+    }
+
+    @Test
+    fun roundTripsClassificationLabelsAndEscapedPrompt() {
+        val original = CartridgeArchive.parseManifest(manifestJson()).copy(
+            name = "Demo \"A\"",
+            systemPrompt = "First line\nSecond line\tC:\\examples",
+            schemaVersion = 1,
+            interfaceType = "classification",
+            labels = listOf("a\"b", "c\\d", "🚀".repeat(32)),
+        )
+        val encoded = CartridgeManifestCodec.encode(original)
+        assertEquals(original, CartridgeArchive.parseManifest(encoded))
+    }
+
+    @Test
+    fun rejectsUnsupportedWireVersionsAndNonFiniteNumbersBeforeStaging() {
+        for (version in listOf("2", "\"1\"", "1.0", "null")) {
+            assertThrows(CartridgeFormatException::class.java) {
+                CartridgeArchive.parseManifest(manifestJson().replaceFirst("{", "{\"schema_version\":$version,"))
+            }
+        }
+        for (scale in listOf("1e500", "\"Infinity\"")) {
+            assertThrows(CartridgeFormatException::class.java) {
+                CartridgeArchive.parseManifest(manifestJson(scale = scale))
+            }
+        }
+    }
+
     @Test
     fun parsesScaleWrittenAsAnInteger() {
         val manifest = CartridgeArchive.parseManifest(manifestJson(scale = "1", grammar = "\"grammar.gbnf\""))
@@ -54,8 +93,9 @@ class CartridgeArchiveTest {
         assertEquals("json-mode", installed.manifest.id)
         assertEquals("GGUF-BYTES", File(installed.adapterPath).readText())
         assertEquals("root ::= \"ok\"", File(installed.grammarPath!!).readText())
-        assertFalse(File(File(installed.adapterPath).parentFile, "notes.txt").exists())
-        assertTrue(File(installed.adapterPath).parentFile.name == "json-mode")
+        val directory = requireNotNull(File(installed.adapterPath).parentFile)
+        assertFalse(File(directory, "notes.txt").exists())
+        assertEquals("json-mode", directory.name)
     }
 
     @Test

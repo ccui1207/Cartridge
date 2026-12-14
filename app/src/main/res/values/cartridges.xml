@@ -1,6 +1,22 @@
 <resources>
+    <string name="controls_empty_cards">No installed cartridges match this base. Import a LoRA cartridge built for the same model file.</string>
+    <string name="classify_reuse">Use this text again</string>
+    <string name="classify_title">Text classification</string>
+    <string name="classify_info">Each entry is classified separately on this device. Web search stays off.</string>
+    <string name="classify_prompt">Enter text to classify</string>
+    <string name="classify_running">Classifying…</string>
+    <string name="classify_invalid">No matching label. Try again.</string>
     <string name="bundled_note">Included LoRAs · Tap to install and use offline. Qwen Research License, for research and evaluation only.</string>
     <string name="bundled_issue">Issue triage · Bug, feature or question</string>
     <string name="bundled_sentiment">Sentiment · Positive, neutral or negative</string>
     <string name="bundled_conflict">Another model already has a cartridge with this ID. It has been kept.</string>
+    <string name="controls_title">Control Center</string>
+    <string name="controls_load">Load model</string>
+    <string name="controls_base">Base only</string>
+    <string name="controls_first">Load a model first</string>
+    <string name="controls_preferences">Sampling and search</string>
+    <string name="controls_memory">Device RAM used</string>
+    <string name="controls_generating">Generating</string>
+    <string name="controls_downloading">Downloading</string>
+    <string name="controls_loading">Loading</string>
 </resources>

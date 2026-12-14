@@ -4,6 +4,10 @@
     <string name="ui_models">Models</string>
     <string name="ui_ask_math">Enter a problem or ask for a step</string>
     <string name="ui_message">Message</string>
+    <string name="ui_ask_image">Ask about a photo or send a message</string>
+    <string name="ui_vision">Image understanding</string>
+    <string name="ui_image_describe">Describe this image</string>
+    <string name="ui_image_text">Read the text in this image</string>
     <string name="ui_close">Close</string>
     <string name="ui_eject">Return to base model</string>
     <string name="ui_active">Mounted</string>

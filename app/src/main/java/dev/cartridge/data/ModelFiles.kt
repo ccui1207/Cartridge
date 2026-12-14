@@ -3,7 +3,6 @@ package dev.cartridge.data
 import dev.cartridge.localized
 import android.content.ContentResolver
 import android.net.Uri
-import android.provider.OpenableColumns
 import dev.cartridge.cartridge.CartridgeArchive
 import dev.cartridge.cartridge.InstalledCartridge
 import dev.cartridge.cartridge.sha256
@@ -15,21 +14,10 @@ internal class ModelFiles(private val files: File, private val resolver: Content
     private val models = File(files, "models")
     private val cartridges = File(files, "cartridges")
 
-    fun newBase(uri: Uri): File {
-        val directory = newImportDirectory()
-        return File(directory, displayName(uri))
-    }
-
     /** Creates an empty `models/import-XXXX` workspace for a local copy. */
     fun newImportDirectory(): File {
         models.mkdirs()
         return Files.createTempDirectory(models.toPath(), "import-").toFile()
-    }
-
-    fun displayName(uri: Uri): String {
-        val name = resolver.displayName(uri).replace('\\', '/').substringAfterLast('/')
-            .take(80).takeUnless { it.isBlank() || it == "." || it == ".." } ?: "base.gguf"
-        return name
     }
 
     fun copy(uri: Uri, destination: File, onBytes: (Long) -> Unit = {}) {
@@ -54,15 +42,6 @@ internal class ModelFiles(private val files: File, private val resolver: Content
     fun restore(saved: SavedSession): RestoredSession? = resolveSession(files, saved)
 
     fun projectionAt(savedPath: String?): File? = resolveMmproj(files, savedPath)
-
-    fun removeBase(base: File?) {
-        if (base == null) return
-        val workspace = base.parentFile?.takeIf { it.parentFile == models && it.name.startsWith("import-") }
-        if (workspace != null || base == File(models, "base.gguf")) {
-            (splitSiblings(base) ?: listOf(base)).forEach { it.delete() }
-        }
-        workspace?.delete()
-    }
 
     fun discardBase(candidate: File?) {
         if (candidate == null) return
@@ -173,17 +152,4 @@ internal fun isImportCopy(models: File, path: String): Boolean {
     val root = runCatching { models.canonicalFile }.getOrDefault(models)
     val directory = runCatching { parent.canonicalFile }.getOrDefault(parent)
     return directory.parentFile == root && directory.name.startsWith("import-")
-}
-
-private fun ContentResolver.displayName(uri: Uri): String {
-    query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (index >= 0) {
-                val name = cursor.getString(index)
-                if (!name.isNullOrBlank()) return name
-            }
-        }
-    }
-    return uri.lastPathSegment ?: "model.gguf"
 }

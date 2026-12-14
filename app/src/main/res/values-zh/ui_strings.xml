@@ -4,6 +4,10 @@
     <string name="ui_models">模型</string>
     <string name="ui_ask_math">输入题目或追问解题步骤</string>
     <string name="ui_message">输入消息</string>
+    <string name="ui_ask_image">添加图片提问，或直接聊天</string>
+    <string name="ui_vision">看图问答</string>
+    <string name="ui_image_describe">描述这张图片</string>
+    <string name="ui_image_text">提取图中的文字</string>
     <string name="ui_close">关闭</string>
     <string name="ui_eject">切回基座</string>
     <string name="ui_active">已挂载</string>

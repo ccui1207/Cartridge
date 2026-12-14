@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -61,7 +60,6 @@ import dev.cartridge.data.voice.RealtimeVoiceController
 import dev.cartridge.data.voice.VoiceAction
 import dev.cartridge.data.voice.VoiceSessionState
 import dev.cartridge.ui.ChatMessage
-import dev.cartridge.ui.chat.shortModelName
 import dev.cartridge.ui.theme.CardShape
 import dev.cartridge.ui.theme.Hairline
 import dev.cartridge.ui.theme.Tag
@@ -70,11 +68,8 @@ import dev.cartridge.ui.theme.cartridgeColors
 @Composable
 internal fun RealtimeVoiceStage(
     controller: RealtimeVoiceController,
-    modelLabel: String,
     messages: List<ChatMessage>,
     onRequestListening: () -> Unit,
-    onSwitchModel: () -> Unit = {},
-    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     initialCaptionsOpen: Boolean = false,
 ) {
@@ -97,14 +92,29 @@ internal fun RealtimeVoiceStage(
         emptyList()
     }
     Column(modifier.fillMaxSize().background(colors.canvas)) {
-        VoiceTopBar(
-            modelLabel = modelLabel,
-            sourceLabel = sourceLabel,
-            captionsOpen = captionsOpen,
-            onToggleCaptions = { captionsOpen = !captionsOpen },
-            onSwitchModel = onSwitchModel,
-            onOpenSettings = onOpenSettings,
-        )
+        val captionsLabel = stringResource(if (captionsOpen) R.string.ui_voice_hide_cc else R.string.ui_voice_show_cc)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                sourceLabel, Modifier.weight(1f), color = colors.muted, fontSize = 12.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                Modifier.size(48.dp).clip(CircleShape)
+                    .clickable { captionsOpen = !captionsOpen }
+                    .semantics { contentDescription = captionsLabel },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "CC", Modifier.background(if (captionsOpen) colors.inverse else colors.surfaceMuted, Tag)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = if (captionsOpen) colors.onInverse else colors.ink,
+                    fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                )
+            }
+        }
         Column(
             Modifier.weight(1f).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -196,86 +206,6 @@ internal fun RealtimeVoiceStage(
                 }
             },
         )
-    }
-}
-
-@Composable
-private fun VoiceTopBar(
-    modelLabel: String,
-    sourceLabel: String,
-    captionsOpen: Boolean,
-    onToggleCaptions: () -> Unit,
-    onSwitchModel: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    val colors = cartridgeColors()
-    val captionsLabel = stringResource(if (captionsOpen) R.string.ui_voice_hide_cc else R.string.ui_voice_show_cc)
-    val settingsLabel = stringResource(R.string.ui_settings)
-    Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(
-                Modifier.weight(1f).padding(start = 16.dp, end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        shortModelName(modelLabel),
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clip(Tag)
-                            .clickable(onClick = onSwitchModel),
-                        color = colors.ink,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "LIVE",
-                        modifier = Modifier
-                            .border(Hairline, colors.hairline, Tag)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        color = colors.ink,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                    )
-                }
-                if (sourceLabel.isNotEmpty()) {
-                    Text(
-                        sourceLabel,
-                        color = colors.muted,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .border(if (captionsOpen) Hairline else 0.dp, if (captionsOpen) colors.ink else colors.canvas, CircleShape)
-                    .clickable(onClick = onToggleCaptions)
-                    .semantics { contentDescription = captionsLabel },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("CC", color = colors.ink, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-            }
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenSettings)
-                    .semantics { contentDescription = settingsLabel },
-                contentAlignment = Alignment.Center,
-            ) {
-                VoiceSettingsGlyph(colors.ink)
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(Hairline).background(colors.hairline))
     }
 }
 
@@ -508,17 +438,6 @@ internal fun openTtsSettings(context: android.content.Context): Boolean {
     )
     return candidates.any { intent ->
         runCatching { context.startActivity(intent) }.isSuccess
-    }
-}
-
-@Composable
-private fun VoiceSettingsGlyph(tint: androidx.compose.ui.graphics.Color) {
-    Canvas(Modifier.size(18.dp)) {
-        val stroke = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round)
-        drawLine(tint, Offset(size.width * 0.12f, size.height * 0.28f), Offset(size.width * 0.88f, size.height * 0.28f), stroke.width)
-        drawLine(tint, Offset(size.width * 0.12f, size.height * 0.72f), Offset(size.width * 0.88f, size.height * 0.72f), stroke.width)
-        drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(size.width * 0.32f, size.height * 0.28f))
-        drawCircle(tint, radius = 2.2.dp.toPx(), center = Offset(size.width * 0.68f, size.height * 0.72f))
     }
 }
 

@@ -120,7 +120,8 @@ def package(args, task_id, task):
         subprocess.run([
             sys.executable, ROOT / "scripts/pack_cartridge.py", "--base", args.base, "--adapter", adapter,
             "--grammar", grammar, "--system-prompt", task["system"], "--temperature", "0", "--top-p", "1",
-            "--id", task_id, "--name", task["name"], "--version", "1.0.0", "--scale", "0.25", "--output", raw,
+            "--interface", "classification", "--labels", json.dumps(list(task["train"])),
+            "--id", task_id, "--name", task["name"], "--version", "1.1.0", "--scale", "0.25", "--output", raw,
         ], check=True)
         with ZipFile(raw) as source:
             files = {name: source.read(name) for name in source.namelist()}

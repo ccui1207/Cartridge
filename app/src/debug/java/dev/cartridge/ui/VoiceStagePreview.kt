@@ -92,7 +92,6 @@ private fun VoiceUnboundPreview() {
         Box(Modifier.fillMaxSize()) {
             RealtimeVoiceStage(
                 controller = UnboundRealtimeVoiceController(),
-                modelLabel = "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
                 messages = emptyList(),
                 onRequestListening = {},
                 modifier = Modifier.fillMaxSize(),
@@ -112,7 +111,6 @@ private fun VoiceFrame(
         Box(Modifier.fillMaxSize()) {
             RealtimeVoiceStage(
                 controller = PreviewVoiceController(session, presentation),
-                modelLabel = "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
                 messages = messages,
                 onRequestListening = {},
                 modifier = Modifier.fillMaxSize(),

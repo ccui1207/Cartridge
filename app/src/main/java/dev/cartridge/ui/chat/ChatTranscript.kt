@@ -154,7 +154,8 @@ internal fun Transcript(
     state: ChatUiState,
     modifier: Modifier,
     onPrompt: (String) -> Unit,
-    mathPage: Boolean = false,
+    @StringRes title: Int? = null,
+    examples: List<Int>? = null,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -162,7 +163,7 @@ internal fun Transcript(
         if (state.messages.isNotEmpty()) listState.scrollToItem(0)
     }
     if (state.messages.isEmpty()) {
-        EmptyTranscript(state, onPrompt, modifier, mathPage)
+        EmptyTranscript(state, onPrompt, modifier, title, examples)
         return
     }
     val colors = cartridgeColors()
@@ -204,13 +205,18 @@ internal fun demoHint(mountedId: String?, modelSha256: String): Int? {
 }
 
 @Composable
-private fun EmptyTranscript(state: ChatUiState, onPrompt: (String) -> Unit, modifier: Modifier, mathPage: Boolean) {
+private fun EmptyTranscript(
+    state: ChatUiState,
+    onPrompt: (String) -> Unit,
+    modifier: Modifier,
+    @StringRes title: Int?,
+    examples: List<Int>?,
+) {
     val colors = cartridgeColors()
     val mounted = state.cartridges.firstOrNull { it.manifest.id == state.mountedId }
     val hint = demoHint(mounted?.manifest?.id, state.modelSha256)
-    val examples = when {
+    val prompts = examples ?: when {
         hint != null -> listOf(R.string.ui_demo_prompt)
-        mathPage -> listOf(R.string.ui_math_quadratic, R.string.ui_math_proof)
         mounted != null -> emptyList()
         else -> listOf(R.string.ui_prompt_explain, R.string.ui_prompt_list, R.string.ui_prompt_code)
     }
@@ -220,11 +226,11 @@ private fun EmptyTranscript(state: ChatUiState, onPrompt: (String) -> Unit, modi
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         when {
+            title != null -> Text(stringResource(title), color = colors.ink, fontSize = 23.sp)
             hint != null -> Text(stringResource(hint), color = colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
-            mathPage -> Text(stringResource(R.string.ui_math), color = colors.ink, fontSize = 23.sp)
         }
         if (state.draft.isBlank()) {
-            examples.forEach { id ->
+            prompts.forEach { id ->
                 val prompt = stringResource(id)
                 Text(
                     prompt,
@@ -325,7 +331,7 @@ private fun BreathingDot() {
     )
 }
 
-private fun formatTurnTelemetry(telemetry: Telemetry): String? {
+internal fun formatTurnTelemetry(telemetry: Telemetry): String? {
     if (telemetry.ttftMs < 0 && telemetry.tokensPerSecond <= 0f) return null
     val parts = mutableListOf<String>()
     if (telemetry.ttftMs >= 0) parts += "${telemetry.ttftMs} ms"

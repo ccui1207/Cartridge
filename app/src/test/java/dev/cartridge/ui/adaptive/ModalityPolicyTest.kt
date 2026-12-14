@@ -37,7 +37,7 @@ class ModalityPolicyTest {
         assertEquals("LIVE", modalityBadge(live.modality))
         assertTrue(showsVoiceStage(live))
         assertFalse(showsImageCapture(live))
-        assertTrue(showsTextComposer(live))
+        assertFalse(showsTextComposer(live))
     }
 
     @Test

@@ -1,6 +1,22 @@
 <resources>
+    <string name="controls_empty_cards">当前模型暂无匹配的卡带。可导入为同一基座文件制作的 LoRA 卡带。</string>
+    <string name="classify_reuse">再次使用这段文字</string>
+    <string name="classify_title">文本分类</string>
+    <string name="classify_info">每条文本单独在本机判断，不使用历史对话或联网搜索。</string>
+    <string name="classify_prompt">输入待分类的文本</string>
+    <string name="classify_running">正在判断…</string>
+    <string name="classify_invalid">未得到有效标签，请重试</string>
     <string name="bundled_note">内置 LoRA · 点按即可离线挂载。遵循 Qwen 研究许可，仅供研究和评估。</string>
     <string name="bundled_issue">反馈分类 · 故障、需求或提问</string>
     <string name="bundled_sentiment">情感判断 · 正面、中性或负面</string>
     <string name="bundled_conflict">其他模型已有同 ID 的卡带，已保留原卡带。</string>
+    <string name="controls_title">控制中心</string>
+    <string name="controls_load">加载模型</string>
+    <string name="controls_base">纯基座</string>
+    <string name="controls_first">请先加载模型</string>
+    <string name="controls_preferences">采样与联网搜索</string>
+    <string name="controls_memory">整机已用内存</string>
+    <string name="controls_generating">生成中</string>
+    <string name="controls_downloading">下载中</string>
+    <string name="controls_loading">加载中</string>
 </resources>

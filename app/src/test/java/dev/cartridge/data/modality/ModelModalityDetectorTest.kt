@@ -103,6 +103,73 @@ class ModelModalityDetectorTest {
     }
 
     @Test
+    fun baseEncoderFlagsWinOverConflictingProjectorAndCatalog() {
+        val profile = detectModelModality(
+            header("qwen2", "Qwen2.5-Omni", vision = true),
+            ModelModality.REALTIME_VOICE, true, ProjectorKind.AUDIO,
+        )
+        assertEquals(ModelModality.MULTIMODAL_VISION, profile.modality)
+        assertEquals(SOURCE_GGUF, profile.detectionSource)
+        assertFalse(profile.requiresCompanionMmproj)
+    }
+
+    @Test
+    fun projectorTypeOnlyOverridesArchitectureWhenBound() {
+        val base = header("qwen2audio", "Qwen2.5-Math")
+        val bound = detectModelModality(base, null, true, ProjectorKind.VISION)
+        assertEquals(ModelModality.MULTIMODAL_VISION, bound.modality)
+        assertEquals(SOURCE_COMPANION, bound.detectionSource)
+
+        val unbound = detectModelModality(base, null, false, ProjectorKind.VISION)
+        assertEquals(ModelModality.REALTIME_VOICE, unbound.modality)
+        assertEquals(SOURCE_GGUF, unbound.detectionSource)
+        assertFalse(unbound.mathSpecialist)
+    }
+
+    @Test
+    fun architectureOverridesConflictingCatalogAndName() {
+        val profile = detectModelModality(header("qwen3vlmoe", "Qwen3-Omni"), ModelModality.REALTIME_VOICE, false)
+        assertEquals(ModelModality.MULTIMODAL_VISION, profile.modality)
+        assertEquals(SOURCE_GGUF, profile.detectionSource)
+        assertTrue(profile.requiresCompanionMmproj)
+    }
+
+    @Test
+    fun catalogOverridesNameAndUntypedCompanion() {
+        val kind = classifyProjector(GgufHeader(valid = true, projectorType = "unrecognized"))
+        assertEquals(ProjectorKind.UNKNOWN, kind)
+        val voice = detectModelModality(header("qwen2", "Qwen2.5-VL"), ModelModality.REALTIME_VOICE, true, kind)
+        assertEquals(ModelModality.REALTIME_VOICE, voice.modality)
+        assertEquals(SOURCE_CATALOG, voice.detectionSource)
+
+        val vision = detectModelModality(
+            header("lfm2", "LFM2.5 Audio 1.5B"), ModelModality.MULTIMODAL_VISION, true, kind,
+        )
+        assertEquals(ModelModality.MULTIMODAL_VISION, vision.modality)
+        assertEquals(SOURCE_CATALOG, vision.detectionSource)
+    }
+
+    @Test
+    fun familyNamesNeedDistinctiveTokens() {
+        for (name in listOf("Omnibus", "Omni-Notes", "MiniCPM-Official", "MiniCPM-OCR", "revision")) {
+            assertEquals(name, ModelModality.TEXT, detectModelModality(header("gemma3", name), null, false).modality)
+        }
+        val audio = detectModelModality(header("lfm2", "LFM2.5 Audio 1.5B"), null, false)
+        assertEquals(ModelModality.REALTIME_VOICE, audio.modality)
+        assertEquals(SOURCE_GGUF, audio.detectionSource)
+    }
+
+    @Test
+    fun invalidMetadataAndUnboundProjectorCannotPromoteText() {
+        val invalid = header("qwen2vl", "DeepSeekMath", audio = true).copy(valid = false)
+        val profile = detectModelModality(invalid, ModelModality.TEXT, false, ProjectorKind.AUDIO)
+        assertEquals(ModelModality.TEXT, profile.modality)
+        assertEquals(SOURCE_CATALOG, profile.detectionSource)
+        assertFalse(profile.mathSpecialist)
+        assertEquals(ProjectorKind.UNKNOWN, classifyProjector(invalid))
+    }
+
+    @Test
     fun classifyProjectorReadsFlagsThenTheProjectorType() {
         assertEquals(ProjectorKind.AUDIO, classifyProjector(GgufHeader(valid = true, hasAudioEncoder = true)))
         assertEquals(ProjectorKind.VISION, classifyProjector(GgufHeader(valid = true, hasVisionEncoder = true)))

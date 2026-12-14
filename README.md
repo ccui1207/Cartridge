@@ -32,6 +32,12 @@ Switching to LFM2.5-Audio opened the voice screen automatically. Switching back 
 
 ## The `.cartridge` format
 
+**Source builds from 0.5.1-dev** support schema v1. Existing unversioned cartridges still work. The v0.5.0 APK above shows the examples in chat.
+
+For a text classifier, pass `--interface classification --labels '["bug","feature","question"]' --grammar grammar.gbnf` to the packer. It writes `"schema_version": 1`, `"interface": "classification"` and the `labels` array to the manifest. Provide 2–12 distinct labels of 1–32 characters. The grammar should emit one object such as `{"label":"bug"}`. Unknown labels and malformed outputs remain visible for inspection.
+
+The classification view sends only the current entry and system prompt to the model. Earlier entries stay in local history and web search is disabled for this view. Vision and voice take priority. Other text cartridges may select `--interface chat` or `--interface math`, or omit it to follow the model.
+
 A cartridge is a ZIP archive with a manifest, a GGUF LoRA adapter, and an optional grammar:
 
 ```text
@@ -97,11 +103,14 @@ The same values go in `local.properties` as `cartridge.keystore.path`, `cartridg
 
 ## Project structure
 
+To support a model with an existing layout, add its GGUF detection rule in [ModelModalityDetector.kt](app/src/main/java/dev/cartridge/data/modality/ModelModalityDetector.kt). To add a page, register its matching rule, composer and history limit in [ModalityPolicy.kt](app/src/main/java/dev/cartridge/ui/adaptive/ModalityPolicy.kt) under `ChatShell`, then implement the layout in [ModelContent.kt](app/src/main/java/dev/cartridge/ui/adaptive/ModelContent.kt). Keep each modality’s default page after its specialized pages.
+
 ```text
 ├── app/src/main/
 │   ├── cpp/                 # JNI bridge and CMake build (links llama + mtmd)
 │   └── java/.../
 │       ├── data/            # Room DB, ModelFiles, ModelLibrary, voice and download code
+│       ├── runtime/         # Model, backend and cartridge switching, rollback and capability detection
 │       ├── search/          # Optional Tavily / SearXNG client
 │       └── ui/              # Compose UI (chat, catalog, adaptive, settings, ...)
 ├── cpp/                     # LlamaEngine: mmap base, LoRA swap, GBNF, mtmd

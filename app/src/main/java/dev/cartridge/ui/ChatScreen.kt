@@ -13,312 +13,129 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.cartridge.R
-import dev.cartridge.data.catalog.ArtifactType
-import dev.cartridge.data.catalog.MirrorPreference
+import dev.cartridge.ui.adaptive.ModelContent
 import dev.cartridge.data.voice.RealtimeVoiceController
-import dev.cartridge.ui.adaptive.MmprojGuide
-import dev.cartridge.ui.adaptive.RealtimeVoiceStage
-import dev.cartridge.ui.adaptive.modalityBadge
-import dev.cartridge.ui.adaptive.showsImageCapture
-import dev.cartridge.ui.adaptive.showsMmprojGuide
-import dev.cartridge.ui.adaptive.showsVoiceStage
-import dev.cartridge.cartridge.displayName
-import dev.cartridge.ui.catalog.ModelHubSheet
-import dev.cartridge.ui.chat.CartridgePickerSheet
-import dev.cartridge.ui.chat.Composer
 import dev.cartridge.ui.chat.ImportReportDialog
-import dev.cartridge.ui.chat.ModelGate
-import dev.cartridge.ui.chat.StartupLoading
 import dev.cartridge.ui.chat.TitleBar
-import dev.cartridge.ui.chat.cartridgeBar
-import dev.cartridge.ui.chat.modelCapsuleLabel
-import dev.cartridge.ui.chat.Transcript
+import dev.cartridge.ui.chat.capsuleStatus
 import dev.cartridge.ui.drawer.SessionDrawer
-import dev.cartridge.ui.settings.ModelTuningActions
-import dev.cartridge.ui.settings.RenameDialog
-import dev.cartridge.ui.settings.SettingsSheet
-import dev.cartridge.engine.InferenceBackend
 import dev.cartridge.ui.theme.CartridgeTheme
 import dev.cartridge.ui.theme.ModalScrim
 import dev.cartridge.ui.theme.cartridgeColors
 import kotlinx.coroutines.launch
 
 @Composable
-fun ChatScreen(
-    state: ChatUiState,
-    voice: RealtimeVoiceController,
-    onRequestListening: () -> Unit,
-    onPickModel: () -> Unit,
-    onConfirmImport: () -> Unit,
-    onCancelImport: () -> Unit,
-    onBeginTrial: () -> Unit,
-    onImportCartridge: () -> Unit,
-    onMount: (String) -> Unit,
-    onEject: () -> Unit,
-    onDraft: (String) -> Unit,
-    onSend: () -> Unit,
-    onStop: () -> Unit,
-    onRename: (String, String) -> Unit,
-    onPickImage: () -> Unit,
-    onClearImage: () -> Unit,
-    onPickMmproj: () -> Unit,
-    onUnloadMmproj: () -> Unit,
-    onNewConversation: () -> Unit,
-    onOpenConversation: (Long) -> Unit,
-    onDeleteConversation: (Long) -> Unit,
-    onToggleSearch: () -> Boolean,
-    onSaveSearch: (String, String, String) -> Unit,
-    onSelectThreads: (Int) -> Unit,
-    onSelectBackend: (InferenceBackend) -> Unit,
-    tuning: ModelTuningActions,
-    onProbeVulkan: () -> Unit,
-    onDownloadCatalog: (String) -> Unit,
-    onCancelCatalog: (String) -> Unit,
-    onMountCatalog: (String) -> Unit,
-    onActivateCapability: (String) -> Unit,
-    onInstallCapability: (String) -> Unit,
-    onCancelCapabilityInstall: () -> Unit,
-    onSelectMirror: (MirrorPreference) -> Unit,
-    onResolveModelLink: (String) -> Unit,
-    onDownloadResolvedModel: (String, Boolean) -> Unit,
-    onDeleteCartridge: (String) -> Unit,
-    onSwitchModel: (String) -> Unit,
-    onRemoveModel: (String) -> Unit,
-) {
+internal fun ChatScreen(state: ChatUiState, voice: RealtimeVoiceController, actions: ChatActions) {
     CartridgeTheme {
-        val colors = cartridgeColors()
-        val drawerState = rememberDrawerState(DrawerValue.Closed)
+        val drawer = rememberDrawerState(DrawerValue.Closed)
         val scope = rememberCoroutineScope()
-        var settingsOpen by rememberSaveable { mutableStateOf(false) }
-        var hubOpen by rememberSaveable { mutableStateOf(false) }
-        var cartridgeOpen by rememberSaveable { mutableStateOf(false) }
-        LaunchedEffect(settingsOpen) {
-            if (settingsOpen) onProbeVulkan()
-        }
-        var renameId by rememberSaveable { mutableStateOf<String?>(null) }
-        val voiceVisible = state.modelReady && showsVoiceStage(state.modelProfile)
+        var controls by rememberSaveable { mutableStateOf<ControlTab?>(null) }
+        val focus = LocalFocusManager.current
+        val haptics = LocalHapticFeedback.current
+        val shell = state.shell
+        val voiceState by voice.session.collectAsState()
         LaunchedEffect(state.busy) {
             if (state.busy) voice.stop()
         }
-        val badge = if (state.modelReady) modalityBadge(state.modelProfile.modality) else null
-        val visionPlan = state.capabilityPlans["vision"]
-        val offerMmprojDownload = showsMmprojGuide(state.modelProfile) &&
-            visionPlan?.reusedArtifacts?.any { it.type == ArtifactType.BASE_MODEL } == true &&
-            visionPlan.missingArtifacts.any { it.type == ArtifactType.MMPROJ }
+
+        fun openControls() {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            voice.stop()
+            focus.clearFocus()
+            controls = ControlTab.OVERVIEW
+        }
+
+        fun switchConversation(action: () -> Unit) {
+            voice.stop()
+            if (!drawer.isClosed) scope.launch { drawer.close() }
+            action()
+        }
+
         ModalNavigationDrawer(
-            drawerState = drawerState,
+            drawerState = drawer,
             scrimColor = ModalScrim,
             drawerContent = {
                 SessionDrawer(
                     state = state,
-                    onNewConversation = {
-                        voice.stop()
-                        scope.launch { drawerState.close() }
-                        onNewConversation()
-                    },
-                    onOpenConversation = { id ->
-                        voice.stop()
-                        scope.launch { drawerState.close() }
-                        onOpenConversation(id)
-                    },
-                    onDeleteConversation = onDeleteConversation,
+                    onNewConversation = { switchConversation(actions.conversations.onNewConversation) },
+                    onOpenConversation = { id -> switchConversation { actions.conversations.onOpenConversation(id) } },
+                    onDeleteConversation = actions.conversations.onDeleteConversation,
                 )
             },
         ) {
             Scaffold(
-                containerColor = colors.canvas,
+                containerColor = cartridgeColors().canvas,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
             ) { _ ->
-                if (voiceVisible) {
-                    DisposableEffect(voice) { onDispose { voice.stop() } }
-                    RealtimeVoiceStage(
-                        controller = voice,
-                        modelLabel = state.modelLabel,
-                        messages = state.messages,
-                        onRequestListening = onRequestListening,
-                        onSwitchModel = {
-                            voice.stop()
-                            hubOpen = true
-                        },
-                        onOpenSettings = {
-                            voice.stop()
-                            settingsOpen = true
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                    val mounted = state.cartridges.firstOrNull { it.manifest.id == state.mountedId }
-                    val mathPage = state.modelProfile.modality == dev.cartridge.data.modality.ModelModality.TEXT &&
-                        when (mounted?.manifest?.interfaceType) {
-                            "math" -> true
-                            "chat" -> false
-                            else -> state.modelProfile.mathSpecialist
-                        }
-                    val strip = cartridgeBar(
-                        modelReady = state.modelReady,
-                        emptyLabel = stringResource(R.string.ui_cartridges),
-                        mountedName = mounted?.let {
-                            displayName(state.names[it.manifest.id].orEmpty(), it.manifest.name)
-                        },
-                    )
+                Column(Modifier.fillMaxSize().statusBarsPadding()) {
                     TitleBar(
-                        capsuleLabel = modelCapsuleLabel(state.modelReady, state.modelLabel, stringResource(R.string.ui_models)),
-                        modalityBadge = if (mathPage) "MATH" else badge,
-                        cartridgeLabel = strip.label.takeIf { strip.visible },
-                        onCartridge = { cartridgeOpen = true },
-                        onMenu = { scope.launch { drawerState.open() } },
-                        onSettings = { settingsOpen = true },
-                        onCapabilities = {
-                            hubOpen = true
+                        status = capsuleStatus(state, shell, voiceState),
+                        onMenu = {
+                            voice.stop()
+                            scope.launch { drawer.open() }
                         },
+                        onOpen = ::openControls,
+                        onNew = { switchConversation(actions.conversations.onNewConversation) },
+                        canStart = state.modelReady && !state.busy && !state.generating,
+                        modifier = Modifier.alpha(if (controls == null) 1f else 0f).pullControls(::openControls),
                     )
-                    val notice = state.status.takeIf {
-                        it.isNotEmpty() && it !in LiveStatus && !state.restoringBase
-                    }
-                    val notes = listOfNotNull(
-                        notice?.let { colors.muted to it },
-                        state.hint.takeIf { it.isNotEmpty() }?.let { colors.muted to it },
-                        state.error.takeIf { it.isNotEmpty() }?.let { colors.danger to it },
-                    )
-                    if (notes.isNotEmpty()) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            notes.forEach { (color, line) ->
-                                Text(
-                                    text = line,
-                                    color = color,
-                                    fontFamily = if (color == colors.danger) FontFamily.Default else FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                    if (!state.modelReady) {
-                        if (state.restoringBase) {
-                            StartupLoading(state.status, Modifier.weight(1f))
-                        } else {
-                            ModelGate(state, Modifier.weight(1f), onPickModel, onBeginTrial, onCancelCapabilityInstall)
-                        }
-                    } else {
-                        if (showsMmprojGuide(state.modelProfile)) {
-                            MmprojGuide(
-                                offerDownload = offerMmprojDownload,
-                                onDownload = { onInstallCapability("vision") },
-                                onBind = onPickMmproj,
-                            )
-                        }
-                        Transcript(state, Modifier.weight(1f), onDraft, mathPage)
-                        Composer(
-                            state,
-                            onDraft,
-                            onSend,
-                            onStop,
-                            onPickImage,
-                            onClearImage,
-                            placeholder = stringResource(if (mathPage) R.string.ui_ask_math else R.string.ui_message),
-                            imageEnabled = showsImageCapture(state.modelProfile),
-                        )
-                    }
+                    ChatNotices(state)
+                    ModelContent(state, shell, voice, actions.models, actions.messages)
                 }
             }
-            if (settingsOpen) {
-                SettingsSheet(
-                    state = state,
-                    onDismiss = { settingsOpen = false },
-                    onSaveSearch = onSaveSearch,
-                    onSelectThreads = onSelectThreads,
-                    onSelectBackend = onSelectBackend,
-                    tuning = tuning,
-                    onToggleSearch = onToggleSearch,
-                )
-            }
-            if (hubOpen) {
-                ModelHubSheet(
-                    onActivate = { id ->
-                        hubOpen = false
-                        onActivateCapability(id)
-                    },
-                    state = state,
-                    onDismiss = { hubOpen = false },
-                    onPickModel = {
-                        hubOpen = false
-                        onPickModel()
-                    },
-                    onPickMmproj = {
-                        hubOpen = false
-                        onPickMmproj()
-                    },
-                    onUnloadMmproj = onUnloadMmproj,
-                    onSelectMirror = onSelectMirror,
-                    onCancelCapabilityInstall = onCancelCapabilityInstall,
-                    onResolveModelLink = onResolveModelLink,
-                    onDownloadResolvedModel = onDownloadResolvedModel,
-                    onSwitchModel = onSwitchModel,
-                    onRemoveModel = onRemoveModel,
-                )
-            }
-            if (cartridgeOpen) {
-                CartridgePickerSheet(
-                    cartridges = state.cartridges,
-                    modelSha = state.modelSha256,
-                    names = state.names,
-                    mountedId = state.mountedId,
-                    busy = state.busy || state.generating,
-                    onDismiss = { cartridgeOpen = false },
-                    onMount = {
-                        voice.stop()
-                        cartridgeOpen = false
-                        onMount(it)
-                    },
-                    onEject = {
-                        voice.stop()
-                        cartridgeOpen = false
-                        onEject()
-                    },
-                    onDelete = onDeleteCartridge,
-                    onImport = {
-                        cartridgeOpen = false
-                        onImportCartridge()
-                    },
-                    onRename = { renameId = it },
-                )
+            controls?.let { tab ->
+                ChatControls(tab, state, actions, onNavigate = { controls = it })
             }
             state.pendingImport?.let { report ->
                 ImportReportDialog(
                     report = report,
-                    onConfirm = onConfirmImport,
-                    onDismiss = onCancelImport,
-                )
-            }
-            if (renameId != null) {
-                RenameDialog(
-                    state = state,
-                    renameId = renameId,
-                    onDismiss = { renameId = null },
-                    onRename = { id, name ->
-                        onRename(id, name)
-                        renameId = null
-                    },
+                    onConfirm = actions.models.onConfirmImport,
+                    onDismiss = actions.models.onCancelImport,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ChatNotices(state: ChatUiState) {
+    val notice = state.status.takeIf { it.isNotEmpty() && it !in LiveStatus && !state.restoringBase }
+    if (notice == null && state.hint.isEmpty() && state.error.isEmpty()) return
+    val colors = cartridgeColors()
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        @Composable
+        fun Line(text: String, error: Boolean = false) {
+            if (text.isEmpty()) return
+            Text(
+                text = text,
+                color = if (error) colors.danger else colors.muted,
+                fontFamily = if (error) FontFamily.Default else FontFamily.Monospace,
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Line(notice.orEmpty())
+        Line(state.hint)
+        Line(state.error, error = true)
     }
 }

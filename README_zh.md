@@ -32,6 +32,12 @@ Pixel 9 上，两张卡带各测一次。从发送到出现首个字，反馈分
 
 ## `.cartridge` 格式
 
+**从 0.5.1-dev 源码构建**可用卡带协议 v1。未声明版本的旧卡带仍可用。上方的 v0.5.0 安装包在聊天页展示示例。
+
+制作文本分类卡带时，给打包工具加上 `--interface classification --labels '["bug","feature","question"]' --grammar grammar.gbnf`。工具将 `"schema_version": 1`、`"interface": "classification"` 和 `labels` 数组写入清单。提供 2 至 12 个不同的标签，每个 1 至 32 个字符。语法应约束模型只输出一个对象，如 `{"label":"bug"}`。标签不匹配或格式错误时，界面会保留原始输出供检查。
+
+分类页只把本次输入和系统提示词送入模型，不调用联网搜索，旧结果保留在本地历史中。语音和视觉模型优先使用自身界面。其他文本卡带可指定 `--interface chat` 或 `--interface math`，省略则跟随模型。
+
 卡带是一个 ZIP 压缩包，包含清单、GGUF 格式的 LoRA 适配器和可选的 GBNF 语法：
 
 ```text
@@ -97,11 +103,14 @@ export CARTRIDGE_KEY_PASSWORD=key_password
 
 ## 目录结构
 
+给现有页面增加模型支持时，在 [ModelModalityDetector.kt](app/src/main/java/dev/cartridge/data/modality/ModelModalityDetector.kt) 里补充 GGUF 识别规则。新增页面时，在 [ModalityPolicy.kt](app/src/main/java/dev/cartridge/ui/adaptive/ModalityPolicy.kt) 的 `ChatShell` 中注册匹配规则、输入框和历史消息限制，并在 [ModelContent.kt](app/src/main/java/dev/cartridge/ui/adaptive/ModelContent.kt) 实现界面。每种模态的默认页面排在专用页面之后。
+
 ```text
 ├── app/src/main/
 │   ├── cpp/                 # JNI 桥接与 CMake 构建（链接 llama + mtmd）
 │   └── java/.../
 │       ├── data/            # Room 数据库、ModelFiles、ModelLibrary、语音与下载
+│       ├── runtime/         # 基座、后端和卡带切换、失败恢复、能力识别
 │       ├── search/          # 可选 Tavily / SearXNG 客户端
 │       └── ui/              # Compose 界面（chat、catalog、adaptive、settings 等）
 ├── cpp/                     # LlamaEngine：mmap 基座、LoRA 热切换、GBNF、mtmd
