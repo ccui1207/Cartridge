@@ -2,20 +2,20 @@
 
 [English](README.md) | **简体中文**
 
-在 Android 上离线运行 GGUF。点模型名切换基座，界面随模型能力变化。点卡带热切换 LoRA，基座保持加载。
+在 Android 上离线运行 GGUF。点顶部模型名打开控制中心，切换基座后界面自动适配。热切换 LoRA 卡带时基座保持加载。
 
-**[下载 Cartridge v0.5.0 安卓安装包（APK）](https://github.com/ccui1207/Cartridge/releases/download/v0.5.0/Cartridge-0.5.0-debug.apk)** · 26.3 MiB · Android 8.0+ · arm64-v8a
+**[下载 Cartridge v0.5.1 安卓安装包（APK）](https://github.com/ccui1207/Cartridge/releases/download/v0.5.1/Cartridge-0.5.1-debug.apk)** · 26.3 MiB · Android 8.0+ · arm64-v8a
 
-测试包沿用调试签名，内置 CPU 和 Vulkan 后端及两张 LoRA 卡带。已安装 GitHub v0.4.2 的用户可直接覆盖安装，保留模型和对话。首次使用需另行下载推荐基座（约 2.1 GB）或导入本地 GGUF。
+测试包沿用调试签名，内置 CPU 和 Vulkan 后端及两张 LoRA 卡带。已安装 GitHub v0.5.0 的用户可直接覆盖安装，保留模型和对话。首次使用需另行下载推荐基座（约 2.1 GB）或导入本地 GGUF。
 
-[更新说明与 SHA-256](https://github.com/ccui1207/Cartridge/releases/tag/v0.5.0) · [全部版本](https://github.com/ccui1207/Cartridge/releases) · [从源码构建](#从源码构建)
+[更新说明与 SHA-256](https://github.com/ccui1207/Cartridge/releases/tag/v0.5.1) · [全部版本](https://github.com/ccui1207/Cartridge/releases) · [从源码构建](#从源码构建)
 
 ## 同一句话，两张卡带
 
 [观看 Pixel 9 真机录屏（18 秒）](docs/pixel9-lora-swap.mp4) · Qwen2.5-3B Instruct Q4_K_M · CPU · v0.5.0
 
 1. 首页下载 Qwen2.5-3B Instruct Q4_K_M（约 2.1 GB），校验后可断网。
-2. 点顶部「卡带」选择反馈分类，点示例并发送。切到情感判断，再发送同一句话。
+2. 点顶部模型名，打开「卡带」，选择反馈分类，点示例并发送。切到情感判断，再发送同一句话。
 3. 选择「切回基座」继续聊天。各基座和卡带组合分别恢复上次对话。
 
 输入「更新后每次打开相册就闪退，太糟糕了。」时，反馈分类返回 `{"label":"bug"}`，情感判断返回 `{"label":"negative"}`。桌面 CPU 上挂载和弹出改变并恢复了目标词得分。纯基座使用相同提示词和语法也答对了全部示例。[实验说明与限制](scripts/demo-cartridges.md)
@@ -32,7 +32,7 @@ Pixel 9 上，两张卡带各测一次。从发送到出现首个字，反馈分
 
 ## `.cartridge` 格式
 
-**从 0.5.1-dev 源码构建**可用卡带协议 v1。未声明版本的旧卡带仍可用。上方的 v0.5.0 安装包在聊天页展示示例。
+**v0.5.1** 支持卡带协议 v1。两张内置示例卡带会打开分类页，未声明版本的旧卡带仍可使用。
 
 制作文本分类卡带时，给打包工具加上 `--interface classification --labels '["bug","feature","question"]' --grammar grammar.gbnf`。工具将 `"schema_version": 1`、`"interface": "classification"` 和 `labels` 数组写入清单。提供 2 至 12 个不同的标签，每个 1 至 32 个字符。语法应约束模型只输出一个对象，如 `{"label":"bug"}`。标签不匹配或格式错误时，界面会保留原始输出供检查。
 

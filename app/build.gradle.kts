@@ -187,8 +187,8 @@ android {
         applicationId = "dev.cartridge"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.5.1-dev"
+        versionCode = 7
+        versionName = "0.5.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

@@ -2,20 +2,20 @@
 
 **English** | [简体中文](README_zh.md)
 
-Run GGUF models offline on Android. Tap the model name to switch bases and the interface adapts. Tap a cartridge to swap LoRA weights while the base stays mapped.
+Run GGUF models offline on Android. Tap the model name to open Control Center. Switch models to change the layout, or swap LoRA cartridges while the base stays loaded.
 
-**[Download Cartridge v0.5.0 for Android (.apk)](https://github.com/ccui1207/Cartridge/releases/download/v0.5.0/Cartridge-0.5.0-debug.apk)** · 26.3 MiB · Android 8.0+ · arm64-v8a
+**[Download Cartridge v0.5.1 for Android (.apk)](https://github.com/ccui1207/Cartridge/releases/download/v0.5.1/Cartridge-0.5.1-debug.apk)** · 26.3 MiB · Android 8.0+ · arm64-v8a
 
-This debug-signed test build includes CPU and Vulkan backends and two LoRA cartridges. Install it over the v0.4.2 GitHub APK to keep your models and conversations. Download the recommended base (~2.1 GB) separately or import your own GGUF.
+This debug-signed test build includes CPU and Vulkan backends and two LoRA cartridges. Install it over the v0.5.0 GitHub APK to keep your models and conversations. Download the recommended base (~2.1 GB) separately or import your own GGUF.
 
-[Release notes and SHA-256](https://github.com/ccui1207/Cartridge/releases/tag/v0.5.0) · [All versions](https://github.com/ccui1207/Cartridge/releases) · [Build from source](#build-from-source)
+[Release notes and SHA-256](https://github.com/ccui1207/Cartridge/releases/tag/v0.5.1) · [All versions](https://github.com/ccui1207/Cartridge/releases) · [Build from source](#build-from-source)
 
 ## One input, two cartridges
 
 [Watch the 18-second Pixel 9 demo](docs/pixel9-lora-swap.mp4) · Qwen2.5-3B Instruct Q4_K_M · CPU · v0.5.0
 
 1. Download Qwen2.5-3B Instruct Q4_K_M (~2.1 GB) on first launch. You can disconnect after verification.
-2. Tap **Cartridges**, select **Issue triage**, tap the example and send it. Switch to **Sentiment** and send the same example.
+2. Tap the model name, open **Cartridges**, select **Issue triage**, tap the example and send it. Switch to **Sentiment** and send the same example.
 3. Select **Return to base model** to resume chat. Each base and cartridge pair restores its own conversation.
 
 For “After the update the gallery crashes every time. So frustrating!” the outputs were `{"label":"bug"}` and `{"label":"negative"}`. On desktop CPU, mounting changed target token scores and ejecting restored them. The base with the same prompt and grammar also passed every example. [Reproduce the checks and review limitations](scripts/demo-cartridges.md).
@@ -32,7 +32,7 @@ Switching to LFM2.5-Audio opened the voice screen automatically. Switching back 
 
 ## The `.cartridge` format
 
-**Source builds from 0.5.1-dev** support schema v1. Existing unversioned cartridges still work. The v0.5.0 APK above shows the examples in chat.
+**v0.5.1** supports cartridge schema v1. Both bundled examples open in the classification view. Unversioned cartridges still work.
 
 For a text classifier, pass `--interface classification --labels '["bug","feature","question"]' --grammar grammar.gbnf` to the packer. It writes `"schema_version": 1`, `"interface": "classification"` and the `labels` array to the manifest. Provide 2–12 distinct labels of 1–32 characters. The grammar should emit one object such as `{"label":"bug"}`. Unknown labels and malformed outputs remain visible for inspection.
 
