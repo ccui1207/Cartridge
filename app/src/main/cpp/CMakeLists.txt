@@ -127,6 +127,53 @@ add_link_options(-Wl,-z,max-page-size=16384)
 
 add_subdirectory("${LLAMA_SRC}" llama-build)
 
+# Reproducible, submodule-clean patch for selective MoE expert caching, fast K-quant
+# repacking, and runtime ARMv8.2+dotprod+i8mm+fp16 dispatch (ARMv8.0-A phones stay safe).
+set(CARTRIDGE_GGML_GEN_DIR "${CMAKE_BINARY_DIR}/cartridge-ggml")
+set(CARTRIDGE_LLAMA_SRC "${LLAMA_SRC}")
+set(CARTRIDGE_GEN_DIR "${CARTRIDGE_GGML_GEN_DIR}")
+include("${CARTRIDGE_ROOT}/cmake/PatchGgmlCpu.cmake")
+
+get_target_property(_cartridge_cpu_srcs ggml-cpu SOURCES)
+set(_cartridge_cpu_new_srcs "")
+foreach(_src IN LISTS _cartridge_cpu_srcs)
+    string(REPLACE "\\" "/" _src_norm "${_src}")
+    if(_src_norm MATCHES "(^|/)ggml-cpu/repack\\.cpp$")
+        list(APPEND _cartridge_cpu_new_srcs "${CARTRIDGE_GGML_GEN_DIR}/repack_patched.cpp")
+    elseif(_src_norm MATCHES "(^|/)ggml-cpu/ggml-cpu\\.c$")
+        list(APPEND _cartridge_cpu_new_srcs "${CARTRIDGE_GGML_GEN_DIR}/ggml-cpu_patched.c")
+    else()
+        list(APPEND _cartridge_cpu_new_srcs "${_src}")
+    endif()
+endforeach()
+set_target_properties(ggml-cpu PROPERTIES SOURCES "${_cartridge_cpu_new_srcs}")
+
+# Compile the ARMv8.2+dotprod+i8mm+fp16 repack kernels in their own target so
+# CMake always applies -march strictly to this TU (never to the rest of libggml-cpu.so).
+add_library(cartridge-arm-i8mm OBJECT "${CARTRIDGE_GGML_GEN_DIR}/arch_arm_repack_i8mm.cpp")
+target_compile_options(cartridge-arm-i8mm PRIVATE
+    -march=armv8.2-a+dotprod+i8mm+fp16
+    -O3
+    -DNDEBUG
+    -fPIC
+    -fvisibility=hidden)
+target_include_directories(cartridge-arm-i8mm PRIVATE
+    "${CARTRIDGE_ROOT}/cpp"
+    "${LLAMA_SRC}/ggml/include"
+    "${LLAMA_SRC}/ggml/src"
+    "${LLAMA_SRC}/ggml/src/ggml-cpu")
+target_compile_definitions(cartridge-arm-i8mm PRIVATE GGML_BACKEND_BUILD GGML_SHARED)
+
+target_sources(ggml-cpu PRIVATE
+    "${CARTRIDGE_ROOT}/cpp/ArmCpuFeatures.cpp"
+    "${CARTRIDGE_ROOT}/cpp/ExpertCache.cpp"
+    $<TARGET_OBJECTS:cartridge-arm-i8mm>)
+
+target_include_directories(ggml-cpu PRIVATE
+    "${CARTRIDGE_ROOT}/cpp"
+    "${LLAMA_SRC}/ggml/src/ggml-cpu")
+target_link_libraries(ggml-cpu PRIVATE log)
+
 # The pinned llama.cpp has no model parameter for mmap read-ahead. Limit the
 # linker's wrappers to libllama and opt in only during large CPU loads.
 target_sources(llama PRIVATE "${CARTRIDGE_ROOT}/cpp/PagedModel.cpp")
@@ -137,6 +184,8 @@ target_link_options(llama PRIVATE
 
 add_library(cartridge SHARED
     jni_bridge.cpp
+    "${CARTRIDGE_ROOT}/cpp/GgufInspector.cpp"
+    "${CARTRIDGE_ROOT}/cpp/MemoryBudget.cpp"
     "${CARTRIDGE_ROOT}/cpp/LlamaEngine.cpp")
 
 target_include_directories(cartridge PRIVATE

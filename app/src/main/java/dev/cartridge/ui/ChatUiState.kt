@@ -38,6 +38,14 @@ data class Telemetry(
     val tokensPerSecond: Float = 0f,
     val memoryMb: Float = -1f,
     val backendLabel: String = InferenceBackend.CPU.shortLabel,
+    val anonMb: Float = -1f,
+    val modelBytes: Long = 0L,
+    val cacheBudgetMb: Float = 0f,
+    val cacheUsedMb: Float = 0f,
+    val cacheHitRate: Float = -1f,
+    val flashMbPerTok: Float = -1f,
+    val expertCacheActive: Boolean = false,
+    val loadMode: String = "",
 )
 
 data class ConversationListItem(

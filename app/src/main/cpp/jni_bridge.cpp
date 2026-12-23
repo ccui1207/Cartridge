@@ -408,6 +408,69 @@ Java_dev_cartridge_engine_NativeEngine_setInferenceBackend(JNIEnv* env, jclass, 
     }
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_onTrimMemory(JNIEnv*, jclass, jint level) {
+    LlamaEngine::instance().onTrimMemory(static_cast<int32_t>(level));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_updateThermalState(JNIEnv*, jclass, jint status, jfloat battery_temp_c) {
+    LlamaEngine::instance().updateThermalState(static_cast<int32_t>(status), battery_temp_c);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_cartridge_engine_NativeEngine_setExpertCacheEnabled(JNIEnv*, jclass, jboolean enabled) {
+    LlamaEngine::instance().setExpertCacheEnabled(enabled == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_dev_cartridge_engine_NativeEngine_runtimeTelemetry(JNIEnv* env, jclass) {
+    try {
+        const RuntimeTelemetryInfo info = LlamaEngine::instance().runtimeTelemetry();
+        jclass type = env->FindClass("dev/cartridge/engine/RuntimeTelemetrySnapshot");
+        if (!type) {
+            return nullptr;
+        }
+        jmethodID ctor = env->GetMethodID(
+            type,
+            "<init>",
+            "(JFFFFFFFJFIJZZLjava/lang/String;Ljava/lang/String;)V");
+        if (!ctor) {
+            env->DeleteLocalRef(type);
+            return nullptr;
+        }
+        jstring backend = utf8().make(env, info.backend_label);
+        jstring load_mode = utf8().make(env, info.load_mode);
+        jobject created = env->NewObject(
+            type,
+            ctor,
+            static_cast<jlong>(info.model_bytes),
+            info.rss_mb,
+            info.anon_mb,
+            info.file_mb,
+            info.cache_budget_mb,
+            info.cache_used_mb,
+            info.cache_hit_rate,
+            info.flash_mb_per_tok,
+            static_cast<jlong>(info.ttft_ms),
+            info.tokens_per_sec,
+            static_cast<jint>(info.thermal_status),
+            static_cast<jlong>(info.swap_delta_pages),
+            info.expert_cache_active ? JNI_TRUE : JNI_FALSE,
+            info.has_arm_i8mm ? JNI_TRUE : JNI_FALSE,
+            backend,
+            load_mode);
+        env->DeleteLocalRef(backend);
+        env->DeleteLocalRef(load_mode);
+        env->DeleteLocalRef(type);
+        return created;
+    } catch (const std::exception& ex) {
+        logError("runtimeTelemetry", ex);
+        throwJava(env, ex.what());
+        return nullptr;
+    }
+}
+
 extern "C" JNIEXPORT jobject JNICALL
 Java_dev_cartridge_engine_NativeEngine_vulkanDeviceInfo(JNIEnv* env, jclass) {
     try {

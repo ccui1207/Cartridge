@@ -126,6 +126,18 @@ object NativeEngine {
 
     @JvmStatic
     external fun vulkanDeviceInfo(): VulkanDeviceInfo
+
+    @JvmStatic
+    external fun onTrimMemory(level: Int)
+
+    @JvmStatic
+    external fun updateThermalState(status: Int, batteryTempC: Float)
+
+    @JvmStatic
+    external fun setExpertCacheEnabled(enabled: Boolean)
+
+    @JvmStatic
+    external fun runtimeTelemetry(): RuntimeTelemetrySnapshot
 }
 
 /** JNI constructs this from the ggml Vulkan device. [available] is false when the backend or GPU is missing. */
@@ -133,4 +145,24 @@ class VulkanDeviceInfo(
     @JvmField val available: Boolean,
     @JvmField val name: String,
     @JvmField val memory: String,
+)
+
+/** Live memory, expert-cache, and decode I/O snapshot exposed without extra UI configuration. */
+class RuntimeTelemetrySnapshot(
+    @JvmField val modelBytes: Long,
+    @JvmField val rssMb: Float,
+    @JvmField val anonMb: Float,
+    @JvmField val fileMb: Float,
+    @JvmField val cacheBudgetMb: Float,
+    @JvmField val cacheUsedMb: Float,
+    @JvmField val cacheHitRate: Float,
+    @JvmField val flashMbPerTok: Float,
+    @JvmField val ttftMs: Long,
+    @JvmField val tokensPerSecond: Float,
+    @JvmField val thermalStatus: Int,
+    @JvmField val swapDeltaPages: Long,
+    @JvmField val expertCacheActive: Boolean,
+    @JvmField val hasArmI8mm: Boolean,
+    @JvmField val backendLabel: String,
+    @JvmField val loadMode: String,
 )

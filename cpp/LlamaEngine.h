@@ -1,6 +1,7 @@
 #pragma once
 
 #include "llama.h"
+#include "MemoryBudget.h"
 
 #include <atomic>
 #include <cstddef>
@@ -57,6 +58,25 @@ struct GpuDeviceInfo {
     bool available = false;
     std::string name;
     std::string memory;
+};
+
+struct RuntimeTelemetryInfo {
+    uint64_t model_bytes = 0;
+    float rss_mb = -1.0f;
+    float anon_mb = -1.0f;
+    float file_mb = -1.0f;
+    float cache_budget_mb = 0.0f;
+    float cache_used_mb = 0.0f;
+    float cache_hit_rate = -1.0f;  // [0, 100], -1 if inactive
+    float flash_mb_per_tok = -1.0f;
+    int64_t ttft_ms = -1;
+    float tokens_per_sec = 0.0f;
+    int32_t thermal_status = 0;
+    int64_t swap_delta_pages = 0;
+    bool expert_cache_active = false;
+    bool has_arm_i8mm = false;
+    std::string backend_label;
+    std::string load_mode;
 };
 
 class LlamaEngine {
@@ -147,6 +167,13 @@ public:
     // Free LoRAs, context, model and the llama backend.
     void release();
 
+    // Dynamic memory pressure & thermal signals pushed from Android (zero root).
+    void onTrimMemory(int32_t level);
+    void updateThermalState(int32_t thermal_status, float battery_temp_c);
+    void setExpertCacheEnabled(bool enabled);
+    bool expertCacheEnabled() const;
+    RuntimeTelemetryInfo runtimeTelemetry() const;
+
     // Lock-free; safe to poll from the UI thread during generation.
     int64_t lastSwitchMillis() const;
     int64_t lastTtftMillis() const;
@@ -186,7 +213,9 @@ private:
     int32_t systemKeepLocked(const std::string& system, const std::vector<llama_token>& prompt) const;
     void evictOverflowLocked();
     void rebuildSamplerLocked();
-    void decodeLocked(const llama_token* tokens, int32_t n_tokens, llama_pos pos0);
+    void decodeLocked(const llama_token* tokens, int32_t n_tokens, llama_pos pos0, bool is_decode_step = false);
+    void tickBudgetLocked(bool force_trim_now, int64_t decode_tokens_delta);
+    void updateCachedTelemetryLocked(const MemorySnapshot& snap);
     llama_pos prefillImageLocked(const std::string& prompt, const std::string& image_path);
     void freeVisionLocked();
     std::vector<llama_token> tokenizeLocked(const std::string& text) const;
@@ -231,4 +260,25 @@ private:
     std::atomic<int64_t> last_ttft_ms_{-1};
     std::atomic<float> tokens_per_sec_{0.0f};
     std::atomic<bool> cache_dirty_{false};
+
+    MemoryBudgetController budget_;
+    std::atomic<bool> expert_cache_enabled_{true};
+    std::atomic<int32_t> trim_level_{0};
+    std::atomic<int32_t> thermal_status_{0};
+    std::atomic<float> battery_temp_c_{-1.0f};
+    std::atomic<uint64_t> model_file_bytes_{0};
+    std::atomic<float> rss_mb_{-1.0f};
+    std::atomic<float> anon_mb_{-1.0f};
+    std::atomic<float> file_mb_{-1.0f};
+    std::atomic<float> cache_budget_mb_{0.0f};
+    std::atomic<float> cache_used_mb_{0.0f};
+    std::atomic<float> cache_hit_rate_{-1.0f};
+    std::atomic<float> flash_mb_per_tok_{-1.0f};
+    std::atomic<int64_t> last_swap_delta_{0};
+    std::atomic<bool> expert_cache_active_{false};
+    std::string load_mode_label_ = "CPU";
+    uint64_t decode_tokens_total_ = 0;
+    uint64_t pending_decode_tokens_ = 0;
+    uint64_t decode_io_bytes_total_ = 0;
+    int64_t last_budget_tick_ms_ = 0;
 };

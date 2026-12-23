@@ -1,4 +1,7 @@
 #include "LlamaEngine.h"
+#include "ArmCpuFeatures.h"
+#include "ExpertCache.h"
+#include "GgufInspector.h"
 #ifdef __ANDROID__
 #include "PagedModel.h"
 #endif
@@ -300,10 +303,70 @@ void LlamaEngine::loadBaseModel(const std::string& path, bool paged) {
         model_params.load_mode = LLAMA_LOAD_MODE_MMAP;
 
         const bool paged_cpu = paged && requested_backend_ == InferenceBackend::Cpu;
-        if (paged_cpu) model_params.use_extra_bufts = false;
+        bool use_expert_cache = false;
+        bool use_paged_mmap = paged_cpu;
+        model_file_bytes_.store(0, std::memory_order_relaxed);
+        decode_tokens_total_ = 0;
+        pending_decode_tokens_ = 0;
+        decode_io_bytes_total_ = 0;
+        last_budget_tick_ms_ = 0;
+        flash_mb_per_tok_.store(-1.0f, std::memory_order_relaxed);
+        expert_cache_active_.store(false, std::memory_order_relaxed);
+
+        CartridgeEcConfig ec_cfg = cartridge_ec_default_config();
+        if (requested_backend_ == InferenceBackend::Cpu) {
+            const GgufModelSummary summary = inspectGgufModel(path);
+            if (summary.valid) {
+                model_file_bytes_.store(summary.total_file_bytes, std::memory_order_relaxed);
+            }
+            const MemorySnapshot snap = readSystemMemorySnapshot(
+                trim_level_.load(std::memory_order_relaxed),
+                thermal_status_.load(std::memory_order_relaxed),
+                battery_temp_c_.load(std::memory_order_relaxed));
+            const LoadAssessment assessment = budget_.assessLoad(
+                summary,
+                snap,
+                expert_cache_enabled_.load(std::memory_order_relaxed),
+                cartridge_has_arm_i8mm() != 0,
+                false,
+                static_cast<uint64_t>(context_tokens_));
+            use_expert_cache = assessment.use_expert_cache;
+            use_paged_mmap = assessment.use_paged_mmap || paged_cpu;
+            if (use_expert_cache) {
+                ec_cfg.mode = CARTRIDGE_EC_MODE_SELECTIVE;
+                ec_cfg.initial_budget_bytes = assessment.initial_budget_bytes;
+                ec_cfg.max_budget_bytes = assessment.max_budget_bytes;
+                model_params.use_extra_bufts = true;
+                load_mode_label_ = "MOE_EC";
+            } else {
+                ec_cfg.mode = CARTRIDGE_EC_MODE_DISABLED;
+                if (paged_cpu) {
+                    model_params.use_extra_bufts = false;
+                }
+                load_mode_label_ = paged_cpu ? "PAGED_CPU" : "CPU";
+            }
+            __android_log_print(
+                ANDROID_LOG_INFO,
+                "Cartridge",
+                "load assess arch=%s moe=%d experts=%u types=%s risk=%d ec=%d init_mb=%.0f max_mb=%.0f reason=%s",
+                summary.architecture.c_str(),
+                summary.isMoe() ? 1 : 0,
+                summary.expert_count,
+                summary.expert_types_summary.c_str(),
+                static_cast<int>(assessment.risk),
+                use_expert_cache ? 1 : 0,
+                assessment.initial_budget_bytes / (1024.0 * 1024.0),
+                assessment.max_budget_bytes / (1024.0 * 1024.0),
+                assessment.reason);
+        } else {
+            ec_cfg.mode = CARTRIDGE_EC_MODE_DISABLED;
+            load_mode_label_ = "VULKAN";
+        }
+        cartridge_ec_configure(&ec_cfg);
 #ifdef __ANDROID__
-        model_ = paged_cpu ? cartridge_load_paged_model(path.c_str(), model_params)
-                           : llama_model_load_from_file(path.c_str(), model_params);
+        model_ = (use_paged_mmap && requested_backend_ == InferenceBackend::Cpu)
+            ? cartridge_load_paged_model(path.c_str(), model_params)
+            : llama_model_load_from_file(path.c_str(), model_params);
 #else
         model_ = llama_model_load_from_file(path.c_str(), model_params);
 #endif
@@ -321,12 +384,16 @@ void LlamaEngine::loadBaseModel(const std::string& path, bool paged) {
         model_path_ = path;
         loaded_backend_ = requested_backend_;
         ++epoch_;
+        tickBudgetLocked(false, 0);
         __android_log_print(
             ANDROID_LOG_INFO,
             "Cartridge",
-            "backend=%s n_gpu_layers=%d paged_cpu=%d",
+            "backend=%s n_gpu_layers=%d paged_cpu=%d ec=%d mode=%s",
             backendLabelLocked(),
-            gpuLayersLocked(), paged_cpu);
+            gpuLayersLocked(),
+            use_paged_mmap ? 1 : 0,
+            use_expert_cache ? 1 : 0,
+            load_mode_label_.c_str());
     } catch (...) {
         releaseLocked();
         throw;
@@ -769,6 +836,8 @@ void LlamaEngine::generateStream(
             throw std::runtime_error("prompt exceeds context length");
         }
 
+        // Anchor kernel I/O & swap counters right at the Prefill -> Decode boundary.
+        tickBudgetLocked(true, 0);
         const auto started = std::chrono::steady_clock::now();
         bool ttft_logged = false;
         int32_t generated = 0;
@@ -838,11 +907,17 @@ void LlamaEngine::generateStream(
                 break;
             }
 
-            decodeLocked(&token, 1, n_past);
+            decodeLocked(&token, 1, n_past, true);
             if (!image) {
                 cached_tokens_.push_back(token);
             }
             ++n_past;
+            if ((generated & 7) == 0) {
+                tickBudgetLocked(false, 8);
+            }
+        }
+        if (generated > 0 && (generated & 7) != 0) {
+            tickBudgetLocked(false, generated & 7);
         }
 
         if (!stopped && ctx_ && epoch_ == epoch) {
@@ -927,6 +1002,137 @@ float LlamaEngine::nativeMemoryMb() const {
     return -1.0f;
 }
 
+void LlamaEngine::onTrimMemory(int32_t level) {
+    trim_level_.store(level, std::memory_order_relaxed);
+    std::unique_lock<std::mutex> lock(mu_, std::try_to_lock);
+    if (lock.owns_lock()) {
+        if (model_) {
+            tickBudgetLocked(true, 0);
+        }
+        return;
+    }
+    // Engine is currently generating: signal urgent shrink atomically so the next
+    // MoE layer's build_plan() releases slots without waiting for the decode tick.
+    if (level >= 15) {
+        cartridge_ec_set_budget_bytes(0);
+    } else if (level >= 10) {
+        const uint64_t cur = budget_.currentBudgetBytes();
+        cartridge_ec_set_budget_bytes(std::min<uint64_t>(cur / 2ULL, 512ULL * 1024ULL * 1024ULL));
+    }
+}
+
+void LlamaEngine::updateThermalState(int32_t thermal_status, float battery_temp_c) {
+    thermal_status_.store(thermal_status, std::memory_order_relaxed);
+    battery_temp_c_.store(battery_temp_c, std::memory_order_relaxed);
+}
+
+void LlamaEngine::setExpertCacheEnabled(bool enabled) {
+    expert_cache_enabled_.store(enabled, std::memory_order_relaxed);
+}
+
+bool LlamaEngine::expertCacheEnabled() const {
+    return expert_cache_enabled_.load(std::memory_order_relaxed);
+}
+
+RuntimeTelemetryInfo LlamaEngine::runtimeTelemetry() const {
+    RuntimeTelemetryInfo info;
+    info.model_bytes = model_file_bytes_.load(std::memory_order_relaxed);
+    info.rss_mb = rss_mb_.load(std::memory_order_relaxed);
+    if (info.rss_mb < 0.0f) {
+        info.rss_mb = nativeMemoryMb();
+    }
+    info.anon_mb = anon_mb_.load(std::memory_order_relaxed);
+    info.file_mb = file_mb_.load(std::memory_order_relaxed);
+    info.cache_budget_mb = cache_budget_mb_.load(std::memory_order_relaxed);
+    info.cache_used_mb = cache_used_mb_.load(std::memory_order_relaxed);
+    info.cache_hit_rate = cache_hit_rate_.load(std::memory_order_relaxed);
+    info.flash_mb_per_tok = flash_mb_per_tok_.load(std::memory_order_relaxed);
+    info.ttft_ms = last_ttft_ms_.load(std::memory_order_relaxed);
+    info.tokens_per_sec = tokens_per_sec_.load(std::memory_order_relaxed);
+    info.thermal_status = thermal_status_.load(std::memory_order_relaxed);
+    info.swap_delta_pages = last_swap_delta_.load(std::memory_order_relaxed);
+    info.expert_cache_active = expert_cache_active_.load(std::memory_order_relaxed);
+    info.has_arm_i8mm = cartridge_has_arm_i8mm() != 0;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        info.backend_label = backendLabelLocked();
+        info.load_mode = load_mode_label_;
+    }
+    return info;
+}
+
+void LlamaEngine::updateCachedTelemetryLocked(const MemorySnapshot& snap) {
+    if (snap.vm_rss_bytes > 0) rss_mb_.store(snap.vm_rss_bytes / (1024.0f * 1024.0f), std::memory_order_relaxed);
+    if (snap.rss_anon_bytes > 0) anon_mb_.store(snap.rss_anon_bytes / (1024.0f * 1024.0f), std::memory_order_relaxed);
+    if (snap.rss_file_bytes > 0) file_mb_.store(snap.rss_file_bytes / (1024.0f * 1024.0f), std::memory_order_relaxed);
+
+    CartridgeEcStats ec{};
+    cartridge_ec_get_stats(&ec);
+    expert_cache_active_.store(ec.active != 0, std::memory_order_relaxed);
+    cache_budget_mb_.store(ec.pool_budget_bytes / (1024.0f * 1024.0f), std::memory_order_relaxed);
+    cache_used_mb_.store(ec.pool_active_bytes / (1024.0f * 1024.0f), std::memory_order_relaxed);
+    if (ec.decode_calls > 0) {
+        cache_hit_rate_.store(100.0f * static_cast<float>(ec.decode_hits) / static_cast<float>(ec.decode_calls),
+                              std::memory_order_relaxed);
+    } else if (ec.active) {
+        cache_hit_rate_.store(0.0f, std::memory_order_relaxed);
+    } else {
+        cache_hit_rate_.store(-1.0f, std::memory_order_relaxed);
+    }
+}
+
+void LlamaEngine::tickBudgetLocked(bool force_trim_now, int64_t decode_tokens_delta) {
+    if (decode_tokens_delta > 0) {
+        pending_decode_tokens_ += static_cast<uint64_t>(decode_tokens_delta);
+    }
+    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (!force_trim_now && decode_tokens_delta > 0 && (now_ms - last_budget_tick_ms_) < 750) {
+        return;
+    }
+    last_budget_tick_ms_ = now_ms;
+    const MemorySnapshot snap = readSystemMemorySnapshot(
+        trim_level_.load(std::memory_order_relaxed),
+        thermal_status_.load(std::memory_order_relaxed),
+        battery_temp_c_.load(std::memory_order_relaxed));
+    CartridgeEcStats ec{};
+    cartridge_ec_get_stats(&ec);
+    const BudgetDecision decision = budget_.update(snap, ec.pool_active_bytes, now_ms);
+    last_swap_delta_.store(static_cast<int64_t>(budget_.lastSwapDeltaPages()), std::memory_order_relaxed);
+
+    if (pending_decode_tokens_ > 0) {
+        decode_tokens_total_ += pending_decode_tokens_;
+        pending_decode_tokens_ = 0;
+        if (budget_.lastIoReadable()) {
+            decode_io_bytes_total_ += budget_.lastIoReadDeltaBytes();
+        } else {
+            decode_io_bytes_total_ += budget_.lastMajFaultDelta() * 4096ULL;
+        }
+        flash_mb_per_tok_.store(
+            static_cast<float>(decode_io_bytes_total_) / (1024.0f * 1024.0f * static_cast<float>(decode_tokens_total_)),
+            std::memory_order_relaxed);
+    }
+
+    if (decision.changed && ec.active) {
+        if (force_trim_now) {
+            cartridge_ec_trim_now(decision.new_budget_bytes);
+        } else {
+            cartridge_ec_set_budget_bytes(decision.new_budget_bytes);
+        }
+        __android_log_print(
+            ANDROID_LOG_INFO,
+            "Cartridge",
+            "budget %s -> %.0f MiB (avail=%.0f MiB swap_d=%llu trim=%d therm=%d)",
+            decision.action,
+            decision.new_budget_bytes / (1024.0 * 1024.0),
+            snap.mem_available_bytes / (1024.0 * 1024.0),
+            static_cast<unsigned long long>(budget_.lastSwapDeltaPages()),
+            snap.trim_level,
+            snap.thermal_status);
+    }
+    updateCachedTelemetryLocked(snap);
+}
+
 void LlamaEngine::releaseAllLocked() {
     ++epoch_;
     generating_ = false;
@@ -995,6 +1201,7 @@ llama_pos LlamaEngine::prefillImageLocked(const std::string& prompt, const std::
             throw std::runtime_error("mtmd_tokenize failed (" + std::to_string(tokenized) + ")");
         }
         llama_pos n_past = 0;
+        cartridge_ec_set_phase(CARTRIDGE_EC_PHASE_PREFILL);
         const int32_t eval = mtmd_helper_eval_chunks(
             vision_,
             ctx_,
@@ -1057,6 +1264,23 @@ void LlamaEngine::releaseLocked() {
         llama_model_free(model_);
         model_ = nullptr;
     }
+    cartridge_ec_reset();
+    budget_.reset();
+    model_file_bytes_.store(0, std::memory_order_relaxed);
+    rss_mb_.store(-1.0f, std::memory_order_relaxed);
+    anon_mb_.store(-1.0f, std::memory_order_relaxed);
+    file_mb_.store(-1.0f, std::memory_order_relaxed);
+    cache_budget_mb_.store(0.0f, std::memory_order_relaxed);
+    cache_used_mb_.store(0.0f, std::memory_order_relaxed);
+    cache_hit_rate_.store(-1.0f, std::memory_order_relaxed);
+    flash_mb_per_tok_.store(-1.0f, std::memory_order_relaxed);
+    last_swap_delta_.store(0, std::memory_order_relaxed);
+    expert_cache_active_.store(false, std::memory_order_relaxed);
+    load_mode_label_ = "CPU";
+    decode_tokens_total_ = 0;
+    pending_decode_tokens_ = 0;
+    decode_io_bytes_total_ = 0;
+    last_budget_tick_ms_ = 0;
     if (backend_ready_) {
         llama_backend_free();
         backend_ready_ = false;
@@ -1336,10 +1560,11 @@ void LlamaEngine::rebuildSamplerLocked() {
     llama_sampler_chain_add(sampler_, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 }
 
-void LlamaEngine::decodeLocked(const llama_token* tokens, int32_t n_tokens, llama_pos pos0) {
+void LlamaEngine::decodeLocked(const llama_token* tokens, int32_t n_tokens, llama_pos pos0, bool is_decode_step) {
     if (n_tokens <= 0) {
         throw std::runtime_error("decode called with no tokens");
     }
+    cartridge_ec_set_phase(is_decode_step ? CARTRIDGE_EC_PHASE_DECODE : CARTRIDGE_EC_PHASE_PREFILL);
 
     const int32_t n_batch = static_cast<int32_t>(llama_n_batch(ctx_));
     int32_t offset = 0;

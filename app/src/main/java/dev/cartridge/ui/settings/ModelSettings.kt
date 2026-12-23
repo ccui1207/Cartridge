@@ -107,6 +107,60 @@ internal fun InferenceEngineSettings(
                 onSelectThreads(count)
             },
         )
+        if (state.modelReady) {
+            HairlineDivider()
+            RuntimeMetricsSummary(state)
+        }
+    }
+}
+
+@Composable
+private fun RuntimeMetricsSummary(state: ChatUiState) {
+    val colors = cartridgeColors()
+    val t = state.telemetry
+    val sizeGb = if (t.modelBytes > 0L) t.modelBytes / (1024.0 * 1024.0 * 1024.0) else state.modelBytes / (1024.0 * 1024.0 * 1024.0)
+    val lines = buildList {
+        val backend = if (t.loadMode.isNotBlank()) "${t.backendLabel} · ${t.loadMode}" else t.backendLabel
+        if (sizeGb > 0.0) {
+            add(String.format(Locale.US, "%s  %.2f GB", backend, sizeGb))
+        } else {
+            add(backend)
+        }
+        if (t.memoryMb >= 0f) {
+            val memLine = if (t.anonMb >= 0f) {
+                String.format(Locale.US, "RSS %.0f MiB · Anon %.0f MiB", t.memoryMb, t.anonMb)
+            } else {
+                String.format(Locale.US, "RSS %.0f MiB", t.memoryMb)
+            }
+            add(memLine)
+        }
+        if (t.expertCacheActive) {
+            val hit = if (t.cacheHitRate >= 0f) String.format(Locale.US, "%.1f%%", t.cacheHitRate) else "—"
+            add(String.format(Locale.US, "EC %.0f / %.0f MiB · Hit %s", t.cacheUsedMb, t.cacheBudgetMb, hit))
+        }
+        if (t.flashMbPerTok >= 0f) {
+            add(String.format(Locale.US, "Flash %.1f MB/tok", t.flashMbPerTok))
+        }
+        if (t.ttftMs >= 0L || t.tokensPerSecond > 0f) {
+            val ttft = if (t.ttftMs >= 0L) "${t.ttftMs} ms" else "—"
+            val spd = if (t.tokensPerSecond > 0f) String.format(Locale.US, "%.1f tok/s", t.tokensPerSecond) else "—"
+            add("TTFT $ttft · $spd")
+        }
+    }
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        lines.forEach { line ->
+            Text(
+                line,
+                color = colors.muted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

@@ -113,6 +113,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ),
     )
     private val engine = NativeModelEngine(sessions, readDeviceMemory(application).totalMemBytes)
+    private val pressureMonitor = dev.cartridge.runtime.SystemPressureMonitor(application)
     private val runtime = ModelRuntime(engine)
     private val activeBase: File? get() = runtime.active?.base
     private val tuning = ModelTuningController(application, uiState, viewModelScope, gate, runtime)
@@ -171,6 +172,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        pressureMonitor.start()
         ProcessLifecycleOwner.get().lifecycle.addObserver(background)
         viewModelScope.launch(Dispatchers.IO) {
             gate.withLock { restoreSession() }
@@ -209,11 +211,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch(Dispatchers.IO) {
+                    var tick = 0
                     while (isActive) {
-                        val memory = runCatching { NativeEngine.nativeMemoryMb() }.getOrDefault(-1f)
-                        val speed = runCatching { NativeEngine.tokensPerSecond() }.getOrDefault(0f)
-                        uiState.update {
-                            it.copy(telemetry = it.telemetry.copy(memoryMb = memory, tokensPerSecond = speed))
+                        if (tick % 5 == 0) {
+                            pressureMonitor.pushThermalSample()
+                        }
+                        ++tick
+                        val snap = runCatching { NativeEngine.runtimeTelemetry() }.getOrNull()
+                        if (snap != null) {
+                            uiState.update {
+                                it.copy(
+                                    telemetry = it.telemetry.copy(
+                                        memoryMb = snap.rssMb,
+                                        anonMb = snap.anonMb,
+                                        modelBytes = snap.modelBytes,
+                                        cacheBudgetMb = snap.cacheBudgetMb,
+                                        cacheUsedMb = snap.cacheUsedMb,
+                                        cacheHitRate = snap.cacheHitRate,
+                                        flashMbPerTok = snap.flashMbPerTok,
+                                        expertCacheActive = snap.expertCacheActive,
+                                        loadMode = snap.loadMode,
+                                        tokensPerSecond = snap.tokensPerSecond,
+                                    ),
+                                )
+                            }
+                        } else {
+                            val memory = runCatching { NativeEngine.nativeMemoryMb() }.getOrDefault(-1f)
+                            val speed = runCatching { NativeEngine.tokensPerSecond() }.getOrDefault(0f)
+                            uiState.update {
+                                it.copy(telemetry = it.telemetry.copy(memoryMb = memory, tokensPerSecond = speed))
+                            }
                         }
                         delay(400)
                     }
@@ -1161,6 +1188,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        pressureMonitor.stop()
         ProcessLifecycleOwner.get().lifecycle.removeObserver(background)
         voice.shutdown()
         turns.cancel()
