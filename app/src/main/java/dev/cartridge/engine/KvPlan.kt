@@ -9,11 +9,11 @@ package dev.cartridge.engine
 internal fun shouldResetKv(
     sessionId: Long,
     activeSessionId: Long,
-    cartridgeChanged: Boolean,
+    weightsChanged: Boolean,
     hasImage: Boolean,
     cancelled: Boolean,
 ): Boolean {
-    return cancelled || cartridgeChanged || hasImage || sessionId < 0L || sessionId != activeSessionId
+    return cancelled || weightsChanged || hasImage || sessionId < 0L || sessionId != activeSessionId
 }
 
 internal fun commonPrefixLength(cached: List<Int>, prompt: List<Int>): Int {

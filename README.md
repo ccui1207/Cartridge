@@ -4,11 +4,16 @@
 
 Run GGUF models offline on Android. Tap the model name to open Control Center. Switch models to change the layout, or swap LoRA cartridges while the base stays loaded.
 
-**[Download Cartridge v0.5.1 for Android (.apk)](https://github.com/ccui1207/Cartridge/releases/download/v0.5.1/Cartridge-0.5.1-debug.apk)** · 26.3 MiB · Android 8.0+ · arm64-v8a
+**[Download Cartridge v0.5.2 for Android (.apk)](https://github.com/ccui1207/Cartridge/releases/download/v0.5.2/Cartridge-0.5.2-debug.apk)** · Android 8.0+ · arm64-v8a
 
-This debug-signed test build includes CPU and Vulkan backends and two LoRA cartridges. Install it over the v0.5.0 GitHub APK to keep your models and conversations. Download the recommended base (~2.1 GB) separately or import your own GGUF.
+This debug-signed test build includes CPU and Vulkan backends and two LoRA cartridges. Install it over the v0.5.1 GitHub APK to keep your models and conversations. Download the recommended base (~2.1 GB) separately or import your own GGUF.
 
-[Release notes and SHA-256](https://github.com/ccui1207/Cartridge/releases/tag/v0.5.1) · [All versions](https://github.com/ccui1207/Cartridge/releases) · [Build from source](#build-from-source)
+[Release notes and SHA-256](https://github.com/ccui1207/Cartridge/releases/tag/v0.5.2) · [All versions](https://github.com/ccui1207/Cartridge/releases) · [Build from source](#build-from-source)
+
+**New in v0.5.2**
+
+- CPU loading skips full weight repacking and eager prefetch once the GGUF files total 3 GiB or one third of device RAM, whichever comes first. This saves memory but may slow generation. Models at least as large as device RAM fall back from Vulkan to CPU.
+- Changing only the output grammar can reuse matching text in the same conversation. Switching LoRA weights or scale clears the KV cache.
 
 ## One input, two cartridges
 

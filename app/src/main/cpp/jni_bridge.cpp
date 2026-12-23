@@ -106,9 +106,9 @@ bool emitToken(JNIEnv* env, jobject callback, jmethodID method, const std::strin
 }  // namespace
 
 extern "C" JNIEXPORT void JNICALL
-Java_dev_cartridge_engine_NativeEngine_loadBaseModel(JNIEnv* env, jclass, jstring path) {
+Java_dev_cartridge_engine_NativeEngine_loadBaseModel(JNIEnv* env, jclass, jstring path, jboolean paged) {
     try {
-        LlamaEngine::instance().loadBaseModel(fromJstring(env, path));
+        LlamaEngine::instance().loadBaseModel(fromJstring(env, path), paged == JNI_TRUE);
         __android_log_print(ANDROID_LOG_INFO, kLogTag, "base model loaded");
     } catch (const std::exception& ex) {
         logError("loadBaseModel", ex);

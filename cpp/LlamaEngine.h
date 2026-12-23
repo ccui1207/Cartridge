@@ -73,13 +73,14 @@ public:
 
     // mmap the base GGUF and keep it resident. A second call with the same
     // path is a no-op. A different path frees the previous model first.
-    void loadBaseModel(const std::string& path);
+    void loadBaseModel(const std::string& path, bool paged = false);
 
     // Mount one LoRA without reloading the base model.
     // lora_path empty -> eject every adapter and run the base model.
     // grammar_path empty -> no GBNF constraint. The grammar root symbol is "root".
     // Returns the wall time of this call in milliseconds.
-    // Always clears the KV cache, including a cache hit.
+    // A grammar-only switch can retain a clean idle text prefix when the
+    // effective LoRA path and scale are unchanged. Failure clears the cache.
     int64_t switchCartridge(const std::string& lora_path, float scale, const std::string& grammar_path);
 
     // Drop one cached adapter. If it is mounted, the context falls back to the
@@ -101,7 +102,7 @@ public:
 
     // Same-session text turns reuse the KV cache. The prompt is tokenized and only
     // the suffix after the common prefix is prefilled. The cache is cleared when
-    // the session changes, a cartridge is mounted, the turn has an image, or
+    // the session or weights change, the turn has an image, or
     // cancel() interrupted the previous run.
     // `on_token` receives UTF-8 pieces and returns false to stop.
     // `sampling` applies to this call; the sampler chain is rebuilt only when it changes.
@@ -171,6 +172,7 @@ private:
     void freeContextLocked();
     void createContextLocked(int32_t threads);
     void rebuildContextLocked(int32_t threads);
+    void mountCartridgeLocked(const std::string& lora_path, float scale, const std::string& grammar_path);
     void clearAdaptersLocked();
     void invalidateCacheLocked();
     void clearKvLocked();

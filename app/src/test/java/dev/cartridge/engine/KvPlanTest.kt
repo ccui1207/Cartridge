@@ -52,13 +52,13 @@ class KvPlanTest {
     }
 
     @Test
-    fun sessionCartridgeImageAndCancelForceAFullReset() {
-        assertFalse(shouldResetKv(sessionId = 4, activeSessionId = 4, cartridgeChanged = false, hasImage = false, cancelled = false))
-        assertTrue(shouldResetKv(sessionId = 5, activeSessionId = 4, cartridgeChanged = false, hasImage = false, cancelled = false))
-        assertTrue(shouldResetKv(sessionId = -1, activeSessionId = 4, cartridgeChanged = false, hasImage = false, cancelled = false))
-        assertTrue(shouldResetKv(sessionId = 4, activeSessionId = 4, cartridgeChanged = true, hasImage = false, cancelled = false))
-        assertTrue(shouldResetKv(sessionId = 4, activeSessionId = 4, cartridgeChanged = false, hasImage = true, cancelled = false))
-        assertTrue(shouldResetKv(sessionId = 4, activeSessionId = 4, cartridgeChanged = false, hasImage = false, cancelled = true))
+    fun sessionWeightsImageAndCancelForceAFullReset() {
+        assertFalse(shouldResetKv(sessionId = 4, activeSessionId = 4, weightsChanged = false, hasImage = false, cancelled = false))
+        assertTrue(shouldResetKv(sessionId = 5, activeSessionId = 4, weightsChanged = false, hasImage = false, cancelled = false))
+        assertTrue(shouldResetKv(sessionId = -1, activeSessionId = 4, weightsChanged = false, hasImage = false, cancelled = false))
+        assertTrue(shouldResetKv(sessionId = 4, activeSessionId = 4, weightsChanged = true, hasImage = false, cancelled = false))
+        assertTrue(shouldResetKv(sessionId = 4, activeSessionId = 4, weightsChanged = false, hasImage = true, cancelled = false))
+        assertTrue(shouldResetKv(sessionId = 4, activeSessionId = 4, weightsChanged = false, hasImage = false, cancelled = true))
     }
 }
 

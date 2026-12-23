@@ -127,6 +127,14 @@ add_link_options(-Wl,-z,max-page-size=16384)
 
 add_subdirectory("${LLAMA_SRC}" llama-build)
 
+# The pinned llama.cpp has no model parameter for mmap read-ahead. Limit the
+# linker's wrappers to libllama and opt in only during large CPU loads.
+target_sources(llama PRIVATE "${CARTRIDGE_ROOT}/cpp/PagedModel.cpp")
+target_link_options(llama PRIVATE
+    "-Wl,--wrap=posix_fadvise"
+    "-Wl,--wrap=mmap"
+    "-Wl,--wrap=posix_madvise")
+
 add_library(cartridge SHARED
     jni_bridge.cpp
     "${CARTRIDGE_ROOT}/cpp/LlamaEngine.cpp")

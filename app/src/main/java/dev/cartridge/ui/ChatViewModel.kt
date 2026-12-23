@@ -51,6 +51,7 @@ import dev.cartridge.runtime.detectProfile
 import dev.cartridge.search.SearchConfig
 import dev.cartridge.search.SearchProvider
 import dev.cartridge.search.decodeSources
+import dev.cartridge.ui.catalog.readDeviceMemory
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -111,7 +112,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             telemetry = Telemetry(backendLabel = bootBackend.backend.shortLabel),
         ),
     )
-    private val engine = NativeModelEngine(sessions)
+    private val engine = NativeModelEngine(sessions, readDeviceMemory(application).totalMemBytes)
     private val runtime = ModelRuntime(engine)
     private val activeBase: File? get() = runtime.active?.base
     private val tuning = ModelTuningController(application, uiState, viewModelScope, gate, runtime)

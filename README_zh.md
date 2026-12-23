@@ -4,11 +4,16 @@
 
 在 Android 上离线运行 GGUF。点顶部模型名打开控制中心，切换基座后界面自动适配。热切换 LoRA 卡带时基座保持加载。
 
-**[下载 Cartridge v0.5.1 安卓安装包（APK）](https://github.com/ccui1207/Cartridge/releases/download/v0.5.1/Cartridge-0.5.1-debug.apk)** · 26.3 MiB · Android 8.0+ · arm64-v8a
+**[下载 Cartridge v0.5.2 安卓安装包（APK）](https://github.com/ccui1207/Cartridge/releases/download/v0.5.2/Cartridge-0.5.2-debug.apk)** · Android 8.0+ · arm64-v8a
 
-测试包沿用调试签名，内置 CPU 和 Vulkan 后端及两张 LoRA 卡带。已安装 GitHub v0.5.0 的用户可直接覆盖安装，保留模型和对话。首次使用需另行下载推荐基座（约 2.1 GB）或导入本地 GGUF。
+测试包沿用调试签名，内置 CPU 和 Vulkan 后端及两张 LoRA 卡带。已安装 GitHub v0.5.1 的用户可直接覆盖安装，保留模型和对话。首次使用需另行下载推荐基座（约 2.1 GB）或导入本地 GGUF。
 
-[更新说明与 SHA-256](https://github.com/ccui1207/Cartridge/releases/tag/v0.5.1) · [全部版本](https://github.com/ccui1207/Cartridge/releases) · [从源码构建](#从源码构建)
+[更新说明与 SHA-256](https://github.com/ccui1207/Cartridge/releases/tag/v0.5.2) · [全部版本](https://github.com/ccui1207/Cartridge/releases) · [从源码构建](#从源码构建)
+
+**v0.5.2 更新**
+
+- CPU 加载时，GGUF 分片总大小达到 3 GiB 或手机总内存的三分之一（取较小值），就按需读取，跳过全量权重重排和预读。这样更省内存，生成可能变慢。模型大小达到手机总内存时，Vulkan 会自动回退到 CPU。
+- 同一对话只换输出语法时，可复用相同的文本前缀。更换 LoRA 或调整其强度仍会清空 KV 缓存。
 
 ## 同一句话，两张卡带
 

@@ -24,9 +24,13 @@ object NativeEngine {
     }
 
     @JvmStatic
-    external fun loadBaseModel(path: String)
+    external fun loadBaseModel(path: String, paged: Boolean)
 
-    /** @return switch wall time in milliseconds. Empty [loraPath] ejects the cartridge. */
+    /**
+     * An empty [loraPath] ejects the adapter. Changing only grammar keeps a clean
+     * text prefix eligible for reuse within the same session.
+     * @return switch wall time in milliseconds.
+     */
     @JvmStatic
     external fun switchCartridge(loraPath: String, scale: Float, grammarPath: String): Long
 

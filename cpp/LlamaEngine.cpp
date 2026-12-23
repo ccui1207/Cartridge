@@ -1,4 +1,7 @@
 #include "LlamaEngine.h"
+#ifdef __ANDROID__
+#include "PagedModel.h"
+#endif
 
 #include "ggml-backend.h"
 #include "mtmd.h"
@@ -272,7 +275,7 @@ bool LlamaEngine::abortCallback(void* data) {
     return static_cast<const std::atomic<bool>*>(data)->load(std::memory_order_relaxed);
 }
 
-void LlamaEngine::loadBaseModel(const std::string& path) {
+void LlamaEngine::loadBaseModel(const std::string& path, bool paged) {
     cancel_.store(true, std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(mu_);
     if (path.empty()) {
@@ -296,7 +299,14 @@ void LlamaEngine::loadBaseModel(const std::string& path) {
         model_params.n_gpu_layers = requested_backend_ == InferenceBackend::Vulkan ? kVulkanGpuLayers : 0;
         model_params.load_mode = LLAMA_LOAD_MODE_MMAP;
 
+        const bool paged_cpu = paged && requested_backend_ == InferenceBackend::Cpu;
+        if (paged_cpu) model_params.use_extra_bufts = false;
+#ifdef __ANDROID__
+        model_ = paged_cpu ? cartridge_load_paged_model(path.c_str(), model_params)
+                           : llama_model_load_from_file(path.c_str(), model_params);
+#else
         model_ = llama_model_load_from_file(path.c_str(), model_params);
+#endif
         if (!model_) {
             throw std::runtime_error("failed to mmap base model: " + path);
         }
@@ -314,9 +324,9 @@ void LlamaEngine::loadBaseModel(const std::string& path) {
         __android_log_print(
             ANDROID_LOG_INFO,
             "Cartridge",
-            "backend=%s n_gpu_layers=%d",
+            "backend=%s n_gpu_layers=%d paged_cpu=%d",
             backendLabelLocked(),
-            gpuLayersLocked());
+            gpuLayersLocked(), paged_cpu);
     } catch (...) {
         releaseLocked();
         throw;
@@ -425,6 +435,44 @@ int64_t LlamaEngine::switchCartridge(
     }
 
     const auto started = std::chrono::steady_clock::now();
+    // A grammar constrains sampling only. generateStream still requires the
+    // same session and compares actual prompt tokens before using this prefix.
+    const bool same_weights = mounted_path_ == lora_path &&
+        (lora_path.empty() || (mounted_scale_ == scale && lru_index_.count(lora_path) != 0));
+    const bool keep_kv = same_weights && !generating_ && cache_valid_ &&
+        active_session_id_ >= 0 && !cached_tokens_.empty() && !cache_dirty_.load(std::memory_order_relaxed);
+
+    // A switch from an unlocked callback must abort that run. Leave it in
+    // charge of its epoch so finish() also releases the generation guard.
+    cancel_.store(generating_, std::memory_order_relaxed);
+    try {
+        mountCartridgeLocked(lora_path, scale, grammar_path);
+    } catch (...) {
+        clearKvLocked();
+        throw;
+    }
+    if (!keep_kv) {
+        clearKvLocked();
+    }
+
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started);
+    last_switch_ms_.store(elapsed.count(), std::memory_order_relaxed);
+    __android_log_print(
+        ANDROID_LOG_INFO,
+        "Cartridge",
+        "backend=%s n_gpu_layers=%d switch=%lld ms kv=%s",
+        backendLabelLocked(),
+        gpuLayersLocked(),
+        static_cast<long long>(elapsed.count()),
+        keep_kv ? "retained" : "cleared");
+    return elapsed.count();
+}
+
+void LlamaEngine::mountCartridgeLocked(
+    const std::string& lora_path,
+    float scale,
+    const std::string& grammar_path) {
     std::string grammar;
     if (!grammar_path.empty()) {
         grammar = readFileLimited(grammar_path, kMaxGrammarBytes);
@@ -472,22 +520,7 @@ int64_t LlamaEngine::switchCartridge(
     }
 
     grammar_ = std::move(grammar);
-    clearKvLocked();
     rebuildSamplerLocked();
-    ++epoch_;
-    cancel_.store(false, std::memory_order_relaxed);
-
-    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - started);
-    last_switch_ms_.store(elapsed.count(), std::memory_order_relaxed);
-    __android_log_print(
-        ANDROID_LOG_INFO,
-        "Cartridge",
-        "backend=%s n_gpu_layers=%d switch=%lld ms",
-        backendLabelLocked(),
-        gpuLayersLocked(),
-        static_cast<long long>(elapsed.count()));
-    return elapsed.count();
 }
 
 void LlamaEngine::unloadLora(const std::string& lora_path) {
