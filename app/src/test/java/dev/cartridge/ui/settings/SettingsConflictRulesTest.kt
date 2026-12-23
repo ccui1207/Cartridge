@@ -6,23 +6,36 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class SettingsConflictRulesTest {
     @Test
     fun generatingLocksBackendAndThreads() {
-        val state = controls(isGenerating = true, vulkanAvailable = true)
-        assertFalse(state.backendEnabled)
-        assertFalse(state.threadsEnabled)
-        assertFalse(state.vulkanSegmentEnabled)
-        assertEquals("生成或切换完成后可调整", state.lockCaption)
+        assertLocked { controls(isGenerating = true, vulkanAvailable = true) }
     }
 
     @Test
     fun reloadingLocksBackendAndThreads() {
-        val state = controls(isReloading = true, vulkanAvailable = true)
-        assertFalse(state.backendEnabled)
-        assertFalse(state.threadsEnabled)
-        assertEquals("生成或切换完成后可调整", state.lockCaption)
+        assertLocked { controls(isReloading = true, vulkanAvailable = true) }
+    }
+
+    private fun assertLocked(resolve: () -> SettingsControlsState) {
+        val original = Locale.getDefault()
+        try {
+            for ((locale, expected) in listOf(
+                Locale.CHINA to "生成或切换完成后可调整",
+                Locale.US to "Wait for generation or switching to finish",
+            )) {
+                Locale.setDefault(locale)
+                val state = resolve()
+                assertFalse(state.backendEnabled)
+                assertFalse(state.threadsEnabled)
+                assertFalse(state.vulkanSegmentEnabled)
+                assertEquals(expected, state.lockCaption)
+            }
+        } finally {
+            Locale.setDefault(original)
+        }
     }
 
     @Test
